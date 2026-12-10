@@ -1,0 +1,19 @@
+{
+  "name": "recallpilot-ai-server",
+  "version": "1.0.0",
+  "description": "RecallPilot AI backend API server (Phase 1 Foundation)",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "seed": "node src/seed/seed.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mongoose": "^8.10.0",
+    "zod": "^3.24.2"
+  }
+}
