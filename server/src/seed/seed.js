@@ -101,17 +101,18 @@ export async function seedDatabase() {
 }
 
 async function runCliSeed() {
+  let exitCode = 0;
   try {
     const env = getEnv();
     await connectDB(env.MONGODB_URI);
     const summary = await seedDatabase();
     console.log('[seed] Synthetic dataset seeded successfully:', summary);
-    process.exitCode = 0;
   } catch (error) {
     console.error('[seed] Failed to seed database:', error.message);
-    process.exitCode = 1;
+    exitCode = 1;
   } finally {
     await disconnectDB();
+    process.exit(exitCode);
   }
 }
 
