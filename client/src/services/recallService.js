@@ -5,6 +5,26 @@ export async function fetchHealth() {
   return response.data;
 }
 
+export async function fetchOperators() {
+  const response = await apiClient.get('/auth/operators');
+  return response.data.data || [];
+}
+
+export async function loginOperator(payload) {
+  const response = await apiClient.post('/auth/login', payload);
+  return response.data.data;
+}
+
+export async function logoutOperator() {
+  const response = await apiClient.post('/auth/logout');
+  return response.data.data;
+}
+
+export async function fetchCurrentUser() {
+  const response = await apiClient.get('/auth/me');
+  return response.data.data;
+}
+
 export async function fetchProducts(params = {}) {
   const response = await apiClient.get('/products', { params });
   return response.data.data || [];
@@ -56,5 +76,69 @@ export async function resumeInvestigation(id, payload) {
     payload,
     { timeout: 600000 }
   );
+  return response.data.data;
+}
+
+export async function fetchApprovalActionTypes() {
+  const response = await apiClient.get('/approvals/action-types');
+  return response.data.data;
+}
+
+export async function fetchPendingApprovals(params = {}) {
+  const response = await apiClient.get('/approvals/pending', { params });
+  return response.data.data || [];
+}
+
+export async function fetchApprovals(params = {}) {
+  const response = await apiClient.get('/approvals', { params });
+  return response.data.data || [];
+}
+
+export async function fetchApprovalById(approvalId) {
+  const response = await apiClient.get(`/approvals/${encodeURIComponent(approvalId)}`);
+  return response.data.data;
+}
+
+export async function createApprovalRequest(payload) {
+  const response = await apiClient.post('/approvals', payload);
+  return response.data.data;
+}
+
+export async function approveApprovalRequest(approvalId, payload = {}) {
+  const response = await apiClient.post(
+    `/approvals/${encodeURIComponent(approvalId)}/approve`,
+    payload
+  );
+  return response.data.data;
+}
+
+export async function rejectApprovalRequest(approvalId, payload) {
+  const response = await apiClient.post(
+    `/approvals/${encodeURIComponent(approvalId)}/reject`,
+    payload
+  );
+  return response.data.data;
+}
+
+export async function executeApprovalRequest(approvalId, payload = { confirmed: true }) {
+  const response = await apiClient.post(
+    `/approvals/${encodeURIComponent(approvalId)}/execute`,
+    payload
+  );
+  return response.data.data;
+}
+
+export async function fetchAuditLogs(params = {}) {
+  const cleanParams = Object.fromEntries(
+    Object.entries(params).filter(
+      ([, value]) => value !== '' && value !== null && value !== undefined && value !== 'ALL'
+    )
+  );
+  const response = await apiClient.get('/audit-logs', { params: cleanParams });
+  return response.data;
+}
+
+export async function fetchAuditLogById(auditId) {
+  const response = await apiClient.get(`/audit-logs/${encodeURIComponent(auditId)}`);
   return response.data.data;
 }

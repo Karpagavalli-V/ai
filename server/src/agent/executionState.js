@@ -42,13 +42,20 @@ export class ExecutionState {
     this.errors = [];
   }
 
-  resetRunTimer(additionalIterations = null) {
+  resetRunTimer(additionalIterations = null, timeoutMs = null) {
     this.runStartedMs = Date.now();
+    if (typeof timeoutMs === 'number' && timeoutMs > 0) {
+      this.timeoutMs = timeoutMs;
+    }
     if (typeof additionalIterations === 'number' && additionalIterations > 0) {
       this.maxIterations = this.iterationCount + additionalIterations;
     }
     this.agentStatus = 'RUNNING';
     this.completedAt = null;
+  }
+
+  getRemainingMs() {
+    return Math.max(0, this.timeoutMs - (Date.now() - this.runStartedMs));
   }
 
   isTimedOut() {

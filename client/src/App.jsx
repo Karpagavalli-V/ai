@@ -2,8 +2,8 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Toaster } from '@/components/ui/sonner';
 import { AppProvider } from './context/AppContext.jsx';
 import { AppShell } from './layouts/AppShell.jsx';
-import { ApprovalCenterPlaceholderPage } from './pages/ApprovalCenterPlaceholderPage.jsx';
-import { AuditLogsPlaceholderPage } from './pages/AuditLogsPlaceholderPage.jsx';
+import { ApprovalCenterPage } from './pages/ApprovalCenterPage.jsx';
+import { AuditLogsPage } from './pages/AuditLogsPage.jsx';
 import { BatchDetailPage } from './pages/BatchDetailPage.jsx';
 import { BatchesPage } from './pages/BatchesPage.jsx';
 import { DashboardPage } from './pages/DashboardPage.jsx';
@@ -25,8 +25,8 @@ export default function App() {
             <Route path="/incidents" element={<IncidentsPage />} />
             <Route path="/investigation" element={<InvestigationPage />} />
             <Route path="/investigation/:id" element={<InvestigationPage />} />
-            <Route path="/approvals" element={<ApprovalCenterPlaceholderPage />} />
-            <Route path="/audit-logs" element={<AuditLogsPlaceholderPage />} />
+            <Route path="/approvals" element={<ApprovalCenterPage />} />
+            <Route path="/audit-logs" element={<AuditLogsPage />} />
             <Route path="/audit" element={<Navigate to="/audit-logs" replace />} />
             <Route path="/settings" element={<SystemStatusPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

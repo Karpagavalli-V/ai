@@ -89,13 +89,21 @@ export class AgentMemory {
     return Array.from(this.evidenceReferences);
   }
 
+  /**
+   * Restores saved conversation state while omitting bulky historical reasoning blocks
+   * so resumed LLM turns stay compact and retain collected tool results cleanly.
+   */
   restoreFromSaved(savedConversation = [], savedToolCalls = []) {
     if (Array.isArray(savedConversation) && savedConversation.length > 0) {
       const first = savedConversation[0];
       if (first?.role === 'developer' || first?.type) {
-        this.responseInput = savedConversation.map((item) => ({ ...item }));
+        this.responseInput = savedConversation
+          .filter((item) => item && typeof item === 'object' && item.type !== 'reasoning')
+          .map((item) => ({ ...item }));
       } else {
-        this.messages = savedConversation.map((m) => ({ ...m }));
+        this.messages = savedConversation
+          .filter((item) => item && typeof item === 'object')
+          .map((m) => ({ ...m }));
       }
     }
 

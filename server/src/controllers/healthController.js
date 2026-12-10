@@ -10,7 +10,7 @@ export function getHealth(_req, res) {
     success: isConnected,
     status: isConnected ? 'healthy' : 'degraded',
     service: 'recallpilot-ai-api',
-    phase: 'Phase 2: Autonomous Agent',
+    phase: 'Phases 1–4 Complete',
     database,
     agent: {
       model: openAI.model,

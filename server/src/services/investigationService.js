@@ -55,7 +55,8 @@ export async function resumeInvestigationById(investigationId, payload = {}) {
   return resumeInvestigation({
     investigationId,
     instruction: payload.instruction || '',
-    additionalIterations: payload.additionalIterations || 4,
+    additionalIterations: payload.additionalIterations ?? 4,
     timeoutMs: payload.timeoutMs || null,
+    mode: payload.mode || 'agent',
   });
 }

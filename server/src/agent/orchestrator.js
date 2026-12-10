@@ -8,6 +8,7 @@ import { AppError } from '../middleware/errorHandler.js';
 import { Batch, Incident, Investigation } from '../models/index.js';
 import { AgentMemory } from './agentMemory.js';
 import { ExecutionState } from './executionState.js';
+import { buildDeterministicEvidenceReport } from './evidenceSynthesizer.js';
 import {
   buildFallbackReport,
   buildInitialPrompt,
@@ -117,7 +118,7 @@ async function persistInvestigationSafe(
   }
 }
 
-async function invokeResponsesApi(client, params, streamEnabled, turnTimeoutMs = 240000) {
+async function invokeWithAbortTimeout(executor, turnTimeoutMs = 120000) {
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(new Error(`OpenAI/OpenRouter turn timed out after ${turnTimeoutMs}ms`)),
@@ -125,12 +126,20 @@ async function invokeResponsesApi(client, params, streamEnabled, turnTimeoutMs =
   );
 
   try {
+    return await executor(controller.signal, controller);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function invokeResponsesApi(client, params, streamEnabled, turnTimeoutMs = 120000) {
+  return invokeWithAbortTimeout(async (signal) => {
     const result = await client.responses.create(
       {
         ...params,
         ...(streamEnabled ? { stream: true } : {}),
       },
-      { signal: controller.signal }
+      { signal }
     );
 
     if (result && typeof result[Symbol.asyncIterator] === 'function') {
@@ -139,7 +148,7 @@ async function invokeResponsesApi(client, params, streamEnabled, turnTimeoutMs =
       const streamedItems = [];
 
       for await (const ev of result) {
-        if (controller.signal.aborted) {
+        if (signal.aborted) {
           throw new Error(`OpenAI/OpenRouter turn timed out after ${turnTimeoutMs}ms`);
         }
         if (ev?.type === 'response.output_text.delta' && ev.delta) {
@@ -158,7 +167,7 @@ async function invokeResponsesApi(client, params, streamEnabled, turnTimeoutMs =
         }
       }
 
-      if (controller.signal.aborted) {
+      if (signal.aborted) {
         throw new Error(`OpenAI/OpenRouter turn timed out after ${turnTimeoutMs}ms`);
       }
 
@@ -177,9 +186,7 @@ async function invokeResponsesApi(client, params, streamEnabled, turnTimeoutMs =
     }
 
     return result;
-  } finally {
-    clearTimeout(timer);
-  }
+  }, turnTimeoutMs);
 }
 
 function buildResponsesInput(memory, model) {
@@ -191,7 +198,14 @@ function buildResponsesInput(memory, model) {
   return items.filter((item) => item?.type !== 'reasoning');
 }
 
-async function callModelTurn({ client, model, memory, toolRegistry, streamResponses = false }) {
+async function callModelTurn({
+  client,
+  model,
+  memory,
+  toolRegistry,
+  streamResponses = false,
+  turnTimeoutMs = 120000,
+}) {
   const reasoningModel = isReasoningGPTModel(model);
 
   if (usesResponsesApi(client)) {
@@ -206,7 +220,8 @@ async function callModelTurn({ client, model, memory, toolRegistry, streamRespon
           ? { reasoning: { effort: 'medium' } }
           : { reasoning: { effort: 'low' }, temperature: 0.1 }),
       },
-      streamResponses
+      streamResponses,
+      turnTimeoutMs
     );
 
     const outputItems = Array.isArray(response?.output) ? response.output : [];
@@ -234,13 +249,20 @@ async function callModelTurn({ client, model, memory, toolRegistry, streamRespon
     };
   }
 
-  const response = await client.chat.completions.create({
-    model,
-    messages: memory.getMessages(),
-    tools: toolRegistry.getOpenAITools(),
-    tool_choice: 'auto',
-    ...(reasoningModel ? {} : { temperature: 0.1 }),
-  });
+  const response = await invokeWithAbortTimeout(
+    (signal) =>
+      client.chat.completions.create(
+        {
+          model,
+          messages: memory.getMessages(),
+          tools: toolRegistry.getOpenAITools(),
+          tool_choice: 'auto',
+          ...(reasoningModel ? {} : { temperature: 0.1 }),
+        },
+        { signal }
+      ),
+    turnTimeoutMs
+  );
 
   const assistantMessage = response?.choices?.[0]?.message;
   if (!assistantMessage) {
@@ -271,6 +293,7 @@ async function requestStructuredSynthesis({
   batchId,
   incidentId,
   streamResponses = false,
+  turnTimeoutMs = 120000,
 }) {
   const reasoningModel = isReasoningGPTModel(model);
   const synthesisPrompt = `Produce the final investigation report as a single valid JSON object for batchId '${batchId}' (incidentId: ${
@@ -288,17 +311,25 @@ async function requestStructuredSynthesis({
           ? { reasoning: { effort: 'low' } }
           : { reasoning: { effort: 'low' }, temperature: 0.1 }),
       },
-      streamResponses
+      streamResponses,
+      turnTimeoutMs
     );
     return response?.output_text || '';
   }
 
-  const response = await client.chat.completions.create({
-    model,
-    messages: [...memory.getMessages(), { role: 'user', content: synthesisPrompt }],
-    response_format: { type: 'json_object' },
-    ...(reasoningModel ? {} : { temperature: 0.1 }),
-  });
+  const response = await invokeWithAbortTimeout(
+    (signal) =>
+      client.chat.completions.create(
+        {
+          model,
+          messages: [...memory.getMessages(), { role: 'user', content: synthesisPrompt }],
+          response_format: { type: 'json_object' },
+          ...(reasoningModel ? {} : { temperature: 0.1 }),
+        },
+        { signal }
+      ),
+    turnTimeoutMs
+  );
 
   return response.choices?.[0]?.message?.content || '';
 }
@@ -320,6 +351,7 @@ async function executeAgentLoop({
   incidentId,
   batchId,
   streamResponses = false,
+  turnTimeoutMs = 120000,
 }) {
   const useResponses = usesResponsesApi(client);
   let finalReport = null;
@@ -353,6 +385,10 @@ async function executeAgentLoop({
 
       const iteration = executionState.incrementIteration();
       const turnStartedMs = Date.now();
+      const effectiveTurnTimeoutMs = Math.min(
+        turnTimeoutMs,
+        Math.max(1000, executionState.getRemainingMs())
+      );
       console.log(
         `[agent] ${executionState.investigationId} iteration ${iteration}/${executionState.maxIterations} (${executionState.model})`
       );
@@ -363,6 +399,7 @@ async function executeAgentLoop({
         memory,
         toolRegistry,
         streamResponses,
+        turnTimeoutMs: effectiveTurnTimeoutMs,
       });
       console.log(
         `[agent] ${executionState.investigationId} iteration ${iteration} responded in ${
@@ -449,6 +486,32 @@ async function executeAgentLoop({
       });
 
       if (!parsed.valid) {
+        const remainingSynthMs = executionState.getRemainingMs();
+        if (remainingSynthMs < 1500) {
+          executionState.finish('TIMED_OUT', 'EXECUTION_TIMEOUT_EXCEEDED');
+          executionState.recordError(
+            'ORCHESTRATOR',
+            'TIMEOUT',
+            'Insufficient time remaining for structured report synthesis turn.'
+          );
+          finalReport = buildFallbackReport({
+            incidentId,
+            batchId,
+            investigationStatus: 'TIMED_OUT',
+            executionState,
+            memory,
+            reason: 'Execution time budget exhausted prior to structured report synthesis.',
+          });
+          await persistInvestigationSafe(
+            investigationDoc,
+            executionState,
+            memory,
+            finalReport,
+            useResponses
+          );
+          return;
+        }
+
         const synthesisRaw = await requestStructuredSynthesis({
           client,
           model: executionState.model,
@@ -456,6 +519,7 @@ async function executeAgentLoop({
           batchId,
           incidentId,
           streamResponses,
+          turnTimeoutMs: Math.min(turnTimeoutMs, remainingSynthMs),
         });
         parsed = parseAndGroundReport({
           rawText: synthesisRaw,
@@ -546,15 +610,31 @@ async function executeAgentLoop({
     );
   } catch (error) {
     const safeError = sanitizeOpenAIError(error);
-    executionState.recordError('OPENAI_API', safeError.code, safeError.message);
-    executionState.finish('FAILED', 'OPENAI_API_ERROR');
+    const errorCode = safeError.isRateLimit
+      ? 'OPENAI_RATE_LIMITED'
+      : safeError.isTimeout
+        ? 'OPENAI_TURN_TIMEOUT'
+        : safeError.code;
+    executionState.recordError('OPENAI_API', errorCode, safeError.message);
+
+    const isTimeoutFailure = safeError.isTimeout || executionState.isTimedOut();
+    const resolvedStatus = isTimeoutFailure ? 'TIMED_OUT' : 'FAILED';
+    const stoppingReason = isTimeoutFailure
+      ? executionState.isTimedOut()
+        ? 'EXECUTION_TIMEOUT_EXCEEDED'
+        : 'TURN_TIMEOUT_EXCEEDED'
+      : 'OPENAI_API_ERROR';
+
+    executionState.finish(resolvedStatus, stoppingReason);
     finalReport = buildFallbackReport({
       incidentId,
       batchId,
-      investigationStatus: 'FAILED',
+      investigationStatus: resolvedStatus,
       executionState,
       memory,
-      reason: `Agent halted safely due to LLM API error: ${safeError.message}`,
+      reason: isTimeoutFailure
+        ? `Agent halted safely due to timeout: ${safeError.message}`
+        : `Agent halted safely due to LLM API error: ${safeError.message}`,
     });
     await persistInvestigationSafe(
       investigationDoc,
@@ -564,6 +644,17 @@ async function executeAgentLoop({
       useResponses
     );
   }
+}
+
+function buildResumeToolSummary(toolCalls = []) {
+  const successful = (toolCalls || []).filter((c) => c.status === 'SUCCESS');
+  if (successful.length === 0) return '';
+  return successful
+    .map(
+      (c) =>
+        `- ${c.toolName}(${JSON.stringify(c.arguments || {})}) [found=${Boolean(c.output?.found)}, refs=${(c.evidenceReferences || []).length}]`
+    )
+    .join('\n');
 }
 
 export async function runInvestigation({
@@ -580,6 +671,10 @@ export async function runInvestigation({
   const resolvedModel = model?.trim() || openAIConfig.model;
   const resolvedMaxIterations = maxIterations || openAIConfig.maxIterations;
   const resolvedTimeoutMs = timeoutMs || openAIConfig.timeoutMs;
+  const resolvedTurnTimeoutMs = Math.min(
+    openAIConfig.turnTimeoutMs || 120000,
+    resolvedTimeoutMs
+  );
 
   const context = await resolveContext({ incidentId, batchId });
   const investigationId = await generateNextInvestigationId();
@@ -627,7 +722,7 @@ export async function runInvestigation({
   let client = openaiClient;
   if (!client) {
     try {
-      client = createOpenAIClient({ timeoutMs: resolvedTimeoutMs });
+      client = createOpenAIClient({ timeoutMs: resolvedTurnTimeoutMs });
     } catch (configError) {
       const safeError = sanitizeOpenAIError(configError);
       executionState.recordError('OPENAI_CONFIG', safeError.code, safeError.message);
@@ -654,6 +749,7 @@ export async function runInvestigation({
     incidentId: investigationDoc.incidentId,
     batchId: context.batchId,
     streamResponses: isLiveSdkClient,
+    turnTimeoutMs: resolvedTurnTimeoutMs,
   });
 
   try {
@@ -675,6 +771,7 @@ export async function resumeInvestigation({
   instruction = '',
   additionalIterations = 4,
   timeoutMs = null,
+  mode = 'agent',
   openaiClient = null,
   toolRegistry = createToolRegistry(),
 } = {}) {
@@ -693,11 +790,15 @@ export async function resumeInvestigation({
 
   const openAIConfig = getOpenAIConfig();
   const resolvedTimeoutMs = timeoutMs || openAIConfig.timeoutMs;
+  const resolvedTurnTimeoutMs = Math.min(
+    openAIConfig.turnTimeoutMs || 120000,
+    resolvedTimeoutMs
+  );
 
   const previousStatus = investigationDoc.agentStatus;
   investigationDoc.resumeHistory.push({
     resumedAt: new Date(),
-    instruction: instruction?.trim() || '',
+    instruction: instruction?.trim() || (mode === 'deterministic' ? 'Deterministic evidence synthesis' : ''),
     previousStatus,
   });
 
@@ -709,7 +810,6 @@ export async function resumeInvestigation({
     startedAt: investigationDoc.startedAt,
   });
   executionState.restoreFromSaved(investigationDoc);
-  executionState.resetRunTimer(additionalIterations);
 
   const memory = new AgentMemory();
   if (
@@ -732,10 +832,58 @@ export async function resumeInvestigation({
     );
   }
 
+  // Deterministic offline resume mode: generate validated 16-field report purely from persisted tool outputs
+  if (mode === 'deterministic') {
+    executionState.resetRunTimer(0, resolvedTimeoutMs);
+    const anyRecordFound = executionState.toolCalls.some(
+      (c) => c.status === 'SUCCESS' && c.output?.found === true
+    );
+    const resolvedStatus = anyRecordFound ? 'COMPLETED' : 'INSUFFICIENT_EVIDENCE';
+    const stoppingReason = anyRecordFound
+      ? 'DETERMINISTIC_SYNTHESIS_COMPLETED'
+      : 'DETERMINISTIC_INSUFFICIENT_EVIDENCE';
+    executionState.finish(resolvedStatus, stoppingReason);
+
+    const deterministicReport = buildDeterministicEvidenceReport({
+      incidentId: investigationDoc.incidentId,
+      batchId: investigationDoc.batchId,
+      investigationStatus: resolvedStatus,
+      executionState,
+      memory,
+      reason: instruction?.trim()
+        ? `Deterministic synthesis requested (${instruction.trim()}).`
+        : '',
+      isDeterministicMode: true,
+    });
+
+    await persistInvestigationSafe(
+      investigationDoc,
+      executionState,
+      memory,
+      deterministicReport,
+      true
+    );
+
+    try {
+      const saved = await Investigation.findOne({ investigationId: normalizedId })
+        .populate('batchRef incidentRef')
+        .lean();
+      if (saved) return saved;
+    } catch (err) {
+      console.error('[agent] Unable to reload deterministically resumed investigation:', err.message);
+    }
+
+    const fallbackObj = investigationDoc.toObject();
+    delete fallbackObj.conversationMessages;
+    return fallbackObj;
+  }
+
+  executionState.resetRunTimer(additionalIterations, resolvedTimeoutMs);
   memory.addUserMessage(
     buildResumePrompt({
       instruction: instruction?.trim(),
       priorStatus: previousStatus,
+      completedToolsSummary: buildResumeToolSummary(executionState.toolCalls),
     })
   );
 
@@ -743,7 +891,7 @@ export async function resumeInvestigation({
   let client = openaiClient;
   if (!client) {
     try {
-      client = createOpenAIClient({ timeoutMs: resolvedTimeoutMs });
+      client = createOpenAIClient({ timeoutMs: resolvedTurnTimeoutMs });
     } catch (configError) {
       const safeError = sanitizeOpenAIError(configError);
       executionState.recordError('OPENAI_CONFIG', safeError.code, safeError.message);
@@ -772,6 +920,7 @@ export async function resumeInvestigation({
     incidentId: investigationDoc.incidentId,
     batchId: investigationDoc.batchId,
     streamResponses: isLiveSdkClient,
+    turnTimeoutMs: resolvedTurnTimeoutMs,
   });
 
   try {

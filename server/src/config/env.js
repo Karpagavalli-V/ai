@@ -32,6 +32,8 @@ const envSchema = z.object({
   OPENAI_BASE_URL: z.string().trim().optional().default(''),
   AGENT_MAX_ITERATIONS: z.coerce.number().int().min(1).max(20).default(8),
   AGENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600000).default(480000),
+  AGENT_TURN_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600000).default(120000),
+  AUTH_SECRET: z.string().trim().optional().default(''),
 });
 
 let cachedEnv = null;

@@ -49,6 +49,26 @@ const BADGE_STYLES = {
   UNVERIFIED: 'bg-muted text-muted-foreground border-border',
   IMMEDIATE: 'bg-destructive/15 text-destructive border-destructive/40',
   UNKNOWN: 'bg-muted text-muted-foreground border-border',
+
+  // Phase 3 Approval & RBAC statuses
+  APPROVED: 'bg-info/15 text-info border-info/30',
+  EXECUTED: 'bg-success/15 text-success border-success/30',
+  EXECUTION_FAILED: 'bg-destructive/15 text-destructive border-destructive/40',
+  QA_APPROVER: 'bg-primary/15 text-primary border-primary/30',
+  QA_ANALYST: 'bg-info/15 text-info border-info/30',
+  VIEWER: 'bg-muted text-muted-foreground border-border',
+
+  // Phase 4 Audit Log statuses & categories
+  APPROVAL: 'bg-info/15 text-info border-info/30',
+  ACTION_EXECUTION: 'bg-primary/15 text-primary border-primary/30',
+  SECURITY: 'bg-destructive/15 text-destructive border-destructive/30',
+  DENIED: 'bg-destructive/15 text-destructive border-destructive/40',
+  APPROVAL_REQUESTED: 'bg-info/15 text-info border-info/30',
+  APPROVAL_APPROVED: 'bg-info/15 text-info border-info/30',
+  APPROVAL_REJECTED: 'bg-warning/15 text-warning-foreground border-warning/40',
+  APPROVAL_EXECUTED: 'bg-success/15 text-success border-success/30',
+  APPROVAL_EXECUTION_FAILED: 'bg-destructive/15 text-destructive border-destructive/40',
+  UNAUTHORIZED_APPROVAL_ATTEMPT: 'bg-destructive/15 text-destructive border-destructive/40',
 };
 
 export function StatusBadge({ value, className = '' }) {

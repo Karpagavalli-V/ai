@@ -1,5 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { fetchHealth } from '../services/recallService.js';
+import {
+  getStoredAuthToken,
+  setStoredAuthToken,
+} from '../services/apiClient.js';
+import {
+  fetchCurrentUser,
+  fetchHealth,
+  fetchOperators,
+  loginOperator,
+  logoutOperator,
+} from '../services/recallService.js';
 
 const AppContext = createContext(null);
 
@@ -17,6 +27,13 @@ export function AppProvider({ children }) {
     phase: null,
     lastChecked: null,
   });
+
+  const [auth, setAuth] = useState({
+    loading: true,
+    user: null,
+    operators: [],
+  });
+  const [signInOpen, setSignInOpen] = useState(false);
 
   const refreshHealth = useCallback(async () => {
     try {
@@ -49,9 +66,58 @@ export function AppProvider({ children }) {
     }
   }, []);
 
+  const refreshAuth = useCallback(async () => {
+    let operators = [];
+    try {
+      operators = await fetchOperators();
+    } catch {
+      operators = [];
+    }
+
+    const token = getStoredAuthToken();
+    if (!token) {
+      setAuth({ loading: false, user: null, operators });
+      return;
+    }
+
+    try {
+      const user = await fetchCurrentUser();
+      setAuth({ loading: false, user, operators });
+    } catch {
+      setStoredAuthToken('');
+      setAuth({ loading: false, user: null, operators });
+    }
+  }, []);
+
+  const signIn = useCallback(async ({ identifier, email, password }) => {
+    const result = await loginOperator({ identifier, email, password });
+    setStoredAuthToken(result.token);
+    setAuth((prev) => ({
+      ...prev,
+      loading: false,
+      user: result.user,
+    }));
+    setSignInOpen(false);
+    return result.user;
+  }, []);
+
+  const signOut = useCallback(async () => {
+    try {
+      await logoutOperator();
+    } catch {
+      // Ignore network errors on sign-out and clear local session anyway.
+    }
+    setStoredAuthToken('');
+    setAuth((prev) => ({
+      ...prev,
+      user: null,
+    }));
+  }, []);
+
   useEffect(() => {
     refreshHealth();
-  }, [refreshHealth]);
+    refreshAuth();
+  }, [refreshHealth, refreshAuth]);
 
   return (
     <AppContext.Provider
@@ -60,6 +126,12 @@ export function AppProvider({ children }) {
         setSidebarOpen,
         health,
         refreshHealth,
+        auth,
+        refreshAuth,
+        signIn,
+        signOut,
+        signInOpen,
+        setSignInOpen,
       }}
     >
       {children}

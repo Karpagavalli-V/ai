@@ -26,6 +26,8 @@ export function createApp({ clientUrl = 'http://localhost:5173' } = {}) {
         return callback(null, false);
       },
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+      credentials: true,
     })
   );
 

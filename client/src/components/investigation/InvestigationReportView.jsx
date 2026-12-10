@@ -3,16 +3,31 @@ import {
   AlertTriangle,
   Building2,
   CheckCircle2,
+  CheckSquare,
   FileCheck2,
   FileX2,
   Info,
   ShieldAlert,
 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { StatusBadge } from '../common/StatusBadge.jsx';
 import { Panel } from '../common/UiStates.jsx';
 import { formatDate, formatNumber } from '../../services/formatters.js';
 
-export function InvestigationReportView({ report }) {
+function normalizeActionText(text) {
+  return String(text || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+export function InvestigationReportView({
+  report,
+  existingApprovals = [],
+  currentUser = null,
+  onSubmitApproval = null,
+  onRequestSignIn = null,
+}) {
   if (!report) {
     return (
       <div className="rounded-xl border border-dashed border-border bg-card p-6 text-center text-xs text-muted-foreground shadow-card">
@@ -295,20 +310,76 @@ export function InvestigationReportView({ report }) {
         <Panel title={`Recommendations (${report.recommendations?.length || 0})`}>
           {report.recommendations?.length > 0 ? (
             <div className="space-y-2.5 text-xs">
-              {report.recommendations.map((rec, idx) => (
-                <div key={idx} className="rounded-lg border border-border bg-muted/30 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <StatusBadge value={rec.priority} />
-                    {rec.requiresHumanApproval && (
-                      <span className="rounded-full border border-info/30 bg-info/10 px-2.5 py-0.5 text-[11px] font-medium text-info">
-                        Requires Human Approval (Phase 3)
-                      </span>
+              {report.recommendations.map((rec, idx) => {
+                const normalizedRecAction = normalizeActionText(rec.action);
+                const linkedApproval = existingApprovals.find(
+                  (item) => normalizeActionText(item.recommendationTitle) === normalizedRecAction
+                );
+                const canSubmit =
+                  currentUser?.role === 'QA_ANALYST' || currentUser?.role === 'QA_APPROVER';
+
+                return (
+                  <div key={idx} className="rounded-lg border border-border bg-muted/30 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <StatusBadge value={rec.priority} />
+                      {rec.requiresHumanApproval && (
+                        <span className="rounded-full border border-info/30 bg-info/10 px-2.5 py-0.5 text-[11px] font-medium text-info">
+                          Requires Human Approval
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1.5 font-medium text-foreground">{rec.action}</p>
+                    {rec.rationale && <p className="mt-1 text-muted-foreground">{rec.rationale}</p>}
+
+                    {(linkedApproval || onSubmitApproval) && (
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
+                        {linkedApproval ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                              {linkedApproval.approvalId}
+                            </span>
+                            <StatusBadge value={linkedApproval.status} />
+                            <Link
+                              to={`/approvals?id=${encodeURIComponent(linkedApproval.approvalId)}`}
+                              className="text-[11px] font-medium text-primary hover:underline"
+                            >
+                              Open in Approval Center
+                            </Link>
+                          </div>
+                        ) : !currentUser ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onRequestSignIn && onRequestSignIn()}
+                          >
+                            <CheckSquare className="h-3.5 w-3.5" />
+                            Sign In to Request Approval
+                          </Button>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={!canSubmit}
+                              onClick={() => onSubmitApproval(rec, idx)}
+                            >
+                              <CheckSquare className="h-3.5 w-3.5" />
+                              Submit for Human Approval
+                            </Button>
+                            {!canSubmit && (
+                              <span className="text-[11px] text-muted-foreground">
+                                Viewer role cannot submit approval requests.
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
-                  <p className="mt-1.5 font-medium text-foreground">{rec.action}</p>
-                  {rec.rationale && <p className="mt-1 text-muted-foreground">{rec.rationale}</p>}
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">No recommendations generated.</p>

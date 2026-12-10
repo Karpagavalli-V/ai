@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle,
   Bot,
+  CheckCircle2,
+  FileCheck2,
   Loader2,
   Play,
   RotateCcw,
@@ -31,10 +33,13 @@ import {
 } from '../components/common/UiStates.jsx';
 import { InvestigationReportView } from '../components/investigation/InvestigationReportView.jsx';
 import { ToolCallsTrace } from '../components/investigation/ToolCallsTrace.jsx';
+import { SubmitApprovalDialog } from '../components/approval/SubmitApprovalDialog.jsx';
+import { useAppContext } from '../context/AppContext.jsx';
 import { useApiQuery } from '../hooks/useApiQuery.js';
 import { extractApiError } from '../services/apiClient.js';
 import { formatDateTime } from '../services/formatters.js';
 import {
+  fetchApprovals,
   fetchBatches,
   fetchHealth,
   fetchIncidents,
@@ -45,6 +50,7 @@ import {
 } from '../services/recallService.js';
 
 export function InvestigationPage() {
+  const { auth, setSignInOpen } = useAppContext();
   const { id: routeInvestigationId } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -63,11 +69,16 @@ export function InvestigationPage() {
 
   const [activeId, setActiveId] = useState(routeInvestigationId || '');
   const [activeTab, setActiveTab] = useState('report');
+  const [approvalDialogOpen, setApprovalDialogOpen] = useState(false);
+  const [selectedRecommendation, setSelectedRecommendation] = useState(null);
+  const [selectedRecommendationIndex, setSelectedRecommendationIndex] = useState(null);
 
   const [running, setRunning] = useState(false);
   const [resuming, setResuming] = useState(false);
+  const [synthesizingDeterministic, setSynthesizingDeterministic] = useState(false);
   const [resumeInstruction, setResumeInstruction] = useState('');
   const [actionError, setActionError] = useState('');
+  const [actionSuccess, setActionSuccess] = useState('');
 
   const {
     data: catalog,
@@ -98,6 +109,14 @@ export function InvestigationPage() {
     if (!activeId) return null;
     return fetchInvestigationById(activeId);
   }, [activeId]);
+
+  const {
+    data: investigationApprovals,
+    refetch: refetchApprovals,
+  } = useApiQuery(async () => {
+    if (!activeId || !auth.user) return [];
+    return fetchApprovals({ investigationId: activeId }).catch(() => []);
+  }, [activeId, auth.user?.actorId]);
 
   useEffect(() => {
     if (routeInvestigationId) {
@@ -136,6 +155,7 @@ export function InvestigationPage() {
     event.preventDefault();
     setRunning(true);
     setActionError('');
+    setActionSuccess('');
 
     try {
       const payload = {
@@ -165,19 +185,44 @@ export function InvestigationPage() {
     if (!activeId) return;
     setResuming(true);
     setActionError('');
+    setActionSuccess('');
 
     try {
       const updated = await resumeInvestigation(activeId, {
         instruction: resumeInstruction.trim(),
         additionalIterations: 4,
       });
-      toast.success(`Investigation ${updated.investigationId} resumed`);
+      const msg = `Investigation ${updated.investigationId} resumed (${updated.agentStatus})`;
+      setActionSuccess(msg);
+      toast.success(msg);
       setResumeInstruction('');
       await Promise.all([refetchDetail(), refetchCatalog()]);
     } catch (err) {
       setActionError(extractApiError(err, 'Failed to resume investigation'));
     } finally {
       setResuming(false);
+    }
+  }
+
+  async function handleGenerateDeterministicReport() {
+    if (!activeId) return;
+    setSynthesizingDeterministic(true);
+    setActionError('');
+    setActionSuccess('');
+
+    try {
+      const updated = await resumeInvestigation(activeId, {
+        mode: 'deterministic',
+      });
+      const msg = `Evidence report generated for ${updated.investigationId} (${updated.agentStatus}) using collected tool outputs with no AI calls.`;
+      setActionSuccess(msg);
+      toast.success(msg);
+      setActiveTab('report');
+      await Promise.all([refetchDetail(), refetchCatalog()]);
+    } catch (err) {
+      setActionError(extractApiError(err, 'Failed to generate evidence report'));
+    } finally {
+      setSynthesizingDeterministic(false);
     }
   }
 
@@ -200,7 +245,7 @@ export function InvestigationPage() {
         description="Launch the single central RecallPilot AI agent. It dynamically queries MongoDB tools, inspects document evidence, and outputs a grounded investigation report."
         actions={
           <Button asChild variant="outline" size="sm">
-            <Link to="/approvals">Approval Center (Phase 3)</Link>
+            <Link to="/approvals">Approval Center</Link>
           </Button>
         }
       />
@@ -209,6 +254,13 @@ export function InvestigationPage() {
         <div className="flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-xs text-destructive">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{actionError}</span>
+        </div>
+      )}
+
+      {actionSuccess && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-success/30 bg-success/10 p-4 text-xs text-foreground">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+          <span>{actionSuccess}</span>
         </div>
       )}
 
@@ -402,6 +454,7 @@ export function InvestigationPage() {
                       type="button"
                       onClick={() => {
                         setActionError('');
+                        setActionSuccess('');
                         setActiveId(inv.investigationId);
                         navigate(`/investigation/${encodeURIComponent(inv.investigationId)}`);
                       }}
@@ -524,10 +577,15 @@ export function InvestigationPage() {
                     type="text"
                     value={resumeInstruction}
                     onChange={(e) => setResumeInstruction(e.target.value)}
-                    placeholder="Optional follow-up instruction to resume or re-check specific records..."
+                    placeholder="Optional follow-up instruction to resume with the AI agent..."
                     className="flex-1 text-xs"
                   />
-                  <Button type="submit" variant="outline" size="sm" disabled={resuming}>
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    size="sm"
+                    disabled={resuming || synthesizingDeterministic || running}
+                  >
                     {resuming ? (
                       <>
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -541,6 +599,38 @@ export function InvestigationPage() {
                     )}
                   </Button>
                 </form>
+
+                <div className="mt-3 flex flex-col gap-3 rounded-lg border border-border bg-muted/40 p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-foreground">
+                      Deterministic Offline Synthesis
+                    </div>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                      Deterministic mode generates the structured report using previously collected
+                      successful tool evidence and does not make OpenRouter API calls.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleGenerateDeterministicReport}
+                    disabled={resuming || synthesizingDeterministic || running}
+                    className="shrink-0"
+                  >
+                    {synthesizingDeterministic ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Generating Report...
+                      </>
+                    ) : (
+                      <>
+                        <FileCheck2 className="h-3.5 w-3.5" />
+                        Generate Evidence Report (No AI Calls)
+                      </>
+                    )}
+                  </Button>
+                </div>
               </Panel>
 
               <Tabs value={activeTab} onValueChange={setActiveTab}>
@@ -553,7 +643,17 @@ export function InvestigationPage() {
                 </TabsList>
 
                 <TabsContent value="report">
-                  <InvestigationReportView report={activeInvestigation.finalReport} />
+                  <InvestigationReportView
+                    report={activeInvestigation.finalReport}
+                    existingApprovals={investigationApprovals || []}
+                    currentUser={auth.user}
+                    onRequestSignIn={() => setSignInOpen(true)}
+                    onSubmitApproval={(rec, idx) => {
+                      setSelectedRecommendation(rec);
+                      setSelectedRecommendationIndex(idx);
+                      setApprovalDialogOpen(true);
+                    }}
+                  />
                 </TabsContent>
 
                 <TabsContent value="tools">
@@ -564,6 +664,15 @@ export function InvestigationPage() {
           )}
         </div>
       </div>
+
+      <SubmitApprovalDialog
+        open={approvalDialogOpen}
+        onOpenChange={setApprovalDialogOpen}
+        investigation={activeInvestigation}
+        recommendation={selectedRecommendation}
+        recommendationIndex={selectedRecommendationIndex}
+        onSubmitted={() => refetchApprovals()}
+      />
     </div>
   );
 }

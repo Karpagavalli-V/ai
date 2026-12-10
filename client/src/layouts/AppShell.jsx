@@ -6,6 +6,7 @@ import {
   Boxes,
   CheckSquare,
   FileClock,
+  KeyRound,
   LayoutDashboard,
   Package,
   RefreshCw,
@@ -31,6 +32,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar';
+import { OperatorSignInDialog } from '../components/auth/OperatorSignInDialog.jsx';
 import { useAppContext } from '../context/AppContext.jsx';
 
 const NAV_GROUPS = [
@@ -47,13 +49,13 @@ const NAV_GROUPS = [
     label: 'Respond',
     items: [
       { title: 'AI Investigation', url: '/investigation', icon: Bot },
-      { title: 'Approvals', url: '/approvals', icon: CheckSquare, badge: 'Phase 3' },
+      { title: 'Approvals', url: '/approvals', icon: CheckSquare },
     ],
   },
   {
     label: 'Govern',
     items: [
-      { title: 'Audit Logs', url: '/audit-logs', icon: FileClock, badge: 'Phase 4' },
+      { title: 'Audit Logs', url: '/audit-logs', icon: FileClock },
       { title: 'System Status', url: '/settings', icon: Settings },
     ],
   },
@@ -71,7 +73,7 @@ const ROUTE_TITLES = {
 };
 
 export function AppShell() {
-  const { health, refreshHealth } = useAppContext();
+  const { health, refreshHealth, auth, setSignInOpen } = useAppContext();
   const location = useLocation();
   const navigate = useNavigate();
   const [globalQuery, setGlobalQuery] = useState('');
@@ -207,9 +209,32 @@ export function AppShell() {
                 <RefreshCw className="h-3 w-3 text-muted-foreground" />
               </button>
 
+              <button
+                type="button"
+                onClick={() => setSignInOpen(true)}
+                title="Manage authenticated operator session and RBAC role"
+                className="inline-flex items-center gap-2 rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground shadow-xs transition-colors hover:bg-accent"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-primary" />
+                {auth.user ? (
+                  <span className="hidden sm:inline">
+                    {auth.user.name} ({auth.user.role})
+                  </span>
+                ) : (
+                  <span>Sign In</span>
+                )}
+              </button>
+
               <Avatar className="h-8 w-8">
                 <AvatarFallback className="bg-primary text-xs font-semibold text-primary-foreground">
-                  QA
+                  {auth.user?.name
+                    ? auth.user.name
+                        .split(' ')
+                        .map((part) => part[0])
+                        .join('')
+                        .slice(0, 2)
+                        .toUpperCase()
+                    : 'OP'}
                 </AvatarFallback>
               </Avatar>
             </div>
@@ -222,6 +247,7 @@ export function AppShell() {
           </main>
         </SidebarInset>
       </div>
+      <OperatorSignInDialog />
     </SidebarProvider>
   );
 }
