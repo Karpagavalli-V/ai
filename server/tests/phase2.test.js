@@ -704,4 +704,76 @@ describe('RecallPilot AI Phase 2 — Autonomous Agent Engine', () => {
     });
     assert.equal(invalidResumeRes.status, 400);
   });
+
+  it('10. Supports GPT-6.2 Responses API loop (developer role, reasoning effort, no temperature, function_call_output)', async () => {
+    const captured = [];
+    let turn = 0;
+    const responsesClient = {
+      responses: {
+        async create(req) {
+          captured.push(req);
+          turn += 1;
+          if (turn === 1) {
+            assert.equal(req.model, 'gpt-6.2-astra');
+            assert.equal(req.temperature, undefined);
+            assert.deepEqual(req.reasoning, { effort: 'medium' });
+            assert.equal(req.input[0].role, 'developer');
+            return {
+              id: 'resp_1',
+              output: [
+                {
+                  type: 'function_call',
+                  call_id: 'call_resp_1',
+                  name: 'getShipmentRecords',
+                  arguments: JSON.stringify({ batchId: 'HNY-2026-104' }),
+                },
+              ],
+            };
+          }
+
+          const toolOutItem = req.input.find(
+            (i) => i.type === 'function_call_output' && i.call_id === 'call_resp_1'
+          );
+          assert.ok(toolOutItem, 'Expected function_call_output in Responses API turn 2');
+          const parsedToolOut = JSON.parse(toolOutItem.output);
+          assert.equal(parsedToolOut.data.reconciliationSummary.totalDispatched, 2650);
+
+          return {
+            id: 'resp_2',
+            output_text: JSON.stringify({
+              incidentId: 'INC-2026-001',
+              batchId: 'HNY-2026-104',
+              investigationStatus: 'COMPLETED',
+              identifiedProduct: { productId: 'PRD-1001', productName: 'Organic Honey 500g' },
+              batchInformation: { batchId: 'HNY-2026-104', productionQuantity: 2400 },
+              lifecycleSummary: 'Verified via Responses API.',
+              affectedOrganizations: [],
+              verifiedDocuments: [],
+              missingDocuments: [],
+              discrepancies: [],
+              riskAssessment: { overallRiskLevel: 'CRITICAL' },
+              findings: [],
+              recommendations: [],
+              evidenceReferences: ['HNY-2026-104'],
+              executedToolCalls: [],
+              limitations: [],
+            }),
+            output: [],
+          };
+        },
+      },
+    };
+
+    const inv = await runInvestigation({
+      incidentId: 'INC-2026-001',
+      model: 'gpt-6.2-astra',
+      openaiClient: responsesClient,
+    });
+
+    assert.equal(captured.length, 2);
+    assert.equal(inv.model, 'gpt-6.2-astra');
+    assert.equal(inv.agentStatus, 'COMPLETED');
+    assert.equal(inv.toolCalls.length, 1);
+    assert.equal(inv.toolCalls[0].toolName, 'getShipmentRecords');
+  });
 });

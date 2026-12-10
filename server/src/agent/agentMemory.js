@@ -1,6 +1,7 @@
 export class AgentMemory {
   constructor() {
     this.messages = [];
+    this.responseInput = [];
     this.evidenceReferences = new Set();
   }
 
@@ -10,10 +11,18 @@ export class AgentMemory {
     } else {
       this.messages.unshift({ role: 'system', content });
     }
+
+    // GPT-6.2 prompt caching recommends developer role at index 0 of Responses API input
+    if (this.responseInput.length > 0 && this.responseInput[0].role === 'developer') {
+      this.responseInput[0] = { role: 'developer', content };
+    } else {
+      this.responseInput.unshift({ role: 'developer', content });
+    }
   }
 
   addUserMessage(content) {
     this.messages.push({ role: 'user', content });
+    this.responseInput.push({ role: 'user', content });
   }
 
   addAssistantMessage(assistantMessage) {
@@ -44,6 +53,22 @@ export class AgentMemory {
     });
   }
 
+  appendResponseOutput(outputItems = []) {
+    for (const item of outputItems) {
+      if (item && typeof item === 'object') {
+        this.responseInput.push(item);
+      }
+    }
+  }
+
+  addResponseToolOutput(callId, payload) {
+    this.responseInput.push({
+      type: 'function_call_output',
+      call_id: callId,
+      output: JSON.stringify(payload),
+    });
+  }
+
   addEvidenceReferences(refs = []) {
     for (const ref of refs) {
       if (ref != null && String(ref).trim()) {
@@ -56,13 +81,22 @@ export class AgentMemory {
     return this.messages;
   }
 
+  getResponseInput() {
+    return this.responseInput;
+  }
+
   getEvidenceReferences() {
     return Array.from(this.evidenceReferences);
   }
 
-  restoreFromSaved(savedMessages = [], savedToolCalls = []) {
-    if (Array.isArray(savedMessages) && savedMessages.length > 0) {
-      this.messages = savedMessages.map((m) => ({ ...m }));
+  restoreFromSaved(savedConversation = [], savedToolCalls = []) {
+    if (Array.isArray(savedConversation) && savedConversation.length > 0) {
+      const first = savedConversation[0];
+      if (first?.role === 'developer' || first?.type) {
+        this.responseInput = savedConversation.map((item) => ({ ...item }));
+      } else {
+        this.messages = savedConversation.map((m) => ({ ...m }));
+      }
     }
 
     for (const call of savedToolCalls || []) {

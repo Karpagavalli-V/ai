@@ -2,11 +2,24 @@ import OpenAI from 'openai';
 import { AppError } from '../middleware/errorHandler.js';
 import { getEnv } from './env.js';
 
+export const DEFAULT_GPT_MODEL = 'gpt-6.2-astra';
+
+export function isReasoningGPTModel(model = '') {
+  const normalized = String(model).trim().toLowerCase();
+  return (
+    normalized.startsWith('gpt-6') ||
+    normalized.startsWith('gpt-5') ||
+    normalized.startsWith('o1') ||
+    normalized.startsWith('o3') ||
+    normalized.startsWith('o4')
+  );
+}
+
 export function getOpenAIConfig() {
   const env = getEnv();
   return {
     apiKeyConfigured: Boolean(env.OPENAI_API_KEY),
-    model: env.OPENAI_MODEL || 'gpt-4o-mini',
+    model: env.OPENAI_MODEL || DEFAULT_GPT_MODEL,
     maxIterations: env.AGENT_MAX_ITERATIONS || 8,
     timeoutMs: env.AGENT_TIMEOUT_MS || 60000,
   };

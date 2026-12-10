@@ -102,7 +102,7 @@ const investigationSchema = new mongoose.Schema(
     model: {
       type: String,
       trim: true,
-      default: 'gpt-4o-mini',
+      default: 'gpt-6.2-astra',
     },
     selectedTools: {
       type: [String],

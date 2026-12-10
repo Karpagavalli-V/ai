@@ -29,6 +29,16 @@ export function createToolRegistry(tools = INVESTIGATION_TOOLS) {
     }));
   }
 
+  function getResponsesTools() {
+    return Array.from(toolMap.values()).map((tool) => ({
+      type: 'function',
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.jsonSchema,
+      strict: false,
+    }));
+  }
+
   async function executeTool(toolName, rawArgs) {
     if (!toolMap.has(toolName)) {
       return {
@@ -125,6 +135,7 @@ export function createToolRegistry(tools = INVESTIGATION_TOOLS) {
     listToolNames,
     hasTool,
     getOpenAITools,
+    getResponsesTools,
     executeTool,
   };
 }

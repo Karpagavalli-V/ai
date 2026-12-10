@@ -1,4 +1,9 @@
-import { getOpenAIConfig, createOpenAIClient, sanitizeOpenAIError } from '../config/openai.js';
+import {
+  createOpenAIClient,
+  getOpenAIConfig,
+  isReasoningGPTModel,
+  sanitizeOpenAIError,
+} from '../config/openai.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { Batch, Incident, Investigation } from '../models/index.js';
 import { AgentMemory } from './agentMemory.js';
@@ -77,7 +82,17 @@ async function resolveContext({ incidentId, batchId }) {
   };
 }
 
-async function persistInvestigationSafe(investigationDoc, executionState, memory, finalReport) {
+function usesResponsesApi(client) {
+  return typeof client?.responses?.create === 'function';
+}
+
+async function persistInvestigationSafe(
+  investigationDoc,
+  executionState,
+  memory,
+  finalReport,
+  useResponses
+) {
   const snapshot = executionState.toPersistenceSnapshot();
   investigationDoc.agentStatus = snapshot.agentStatus;
   investigationDoc.model = snapshot.model;
@@ -90,7 +105,9 @@ async function persistInvestigationSafe(investigationDoc, executionState, memory
   investigationDoc.stoppingReason = snapshot.stoppingReason;
   investigationDoc.finalReport = finalReport;
   investigationDoc.findings = Array.isArray(finalReport?.findings) ? finalReport.findings : [];
-  investigationDoc.conversationMessages = memory.getMessages();
+  investigationDoc.conversationMessages = useResponses
+    ? memory.getResponseInput()
+    : memory.getMessages();
 
   try {
     await investigationDoc.save();
@@ -100,25 +117,105 @@ async function persistInvestigationSafe(investigationDoc, executionState, memory
   }
 }
 
-async function requestStructuredSynthesis({ client, model, memory, batchId, incidentId }) {
-  const synthesisMessages = [
-    ...memory.getMessages(),
-    {
-      role: 'user',
-      content: `Produce the final investigation report as a single valid JSON object for batchId '${batchId}' (incidentId: ${
-        incidentId ? `'${incidentId}'` : 'null'
-      }) strictly following the required 16-field JSON schema. Cite only observed tool outputs and evidenceReferences.`,
-    },
-  ];
+async function callModelTurn({ client, model, memory, toolRegistry }) {
+  const reasoningModel = isReasoningGPTModel(model);
+
+  if (usesResponsesApi(client)) {
+    const response = await client.responses.create({
+      model,
+      input: memory.getResponseInput(),
+      tools: toolRegistry.getResponsesTools(),
+      tool_choice: 'auto',
+      ...(reasoningModel ? { reasoning: { effort: 'medium' } } : { temperature: 0.1 }),
+    });
+
+    const outputItems = Array.isArray(response?.output) ? response.output : [];
+    memory.appendResponseOutput(outputItems);
+
+    const toolCalls = outputItems
+      .filter((item) => item?.type === 'function_call')
+      .map((item) => ({
+        id: item.call_id || item.id,
+        name: item.name || 'unknown',
+        arguments: item.arguments || '{}',
+      }));
+
+    const textFromMessage = outputItems
+      .filter((item) => item?.type === 'message')
+      .flatMap((item) => item.content || [])
+      .filter((part) => part?.type === 'output_text' && part?.text)
+      .map((part) => part.text)
+      .join('\n');
+
+    return {
+      useResponses: true,
+      toolCalls,
+      text: response?.output_text || textFromMessage || '',
+    };
+  }
 
   const response = await client.chat.completions.create({
     model,
-    messages: synthesisMessages,
-    temperature: 0.1,
+    messages: memory.getMessages(),
+    tools: toolRegistry.getOpenAITools(),
+    tool_choice: 'auto',
+    ...(reasoningModel ? {} : { temperature: 0.1 }),
+  });
+
+  const assistantMessage = response?.choices?.[0]?.message;
+  if (!assistantMessage) {
+    throw new Error('OpenAI returned an empty completion choice.');
+  }
+
+  memory.addAssistantMessage(assistantMessage);
+
+  const toolCalls = Array.isArray(assistantMessage.tool_calls)
+    ? assistantMessage.tool_calls.map((tc) => ({
+        id: tc.id,
+        name: tc.function?.name || 'unknown',
+        arguments: tc.function?.arguments || '{}',
+      }))
+    : [];
+
+  return {
+    useResponses: false,
+    toolCalls,
+    text: assistantMessage.content || '',
+  };
+}
+
+async function requestStructuredSynthesis({ client, model, memory, batchId, incidentId }) {
+  const reasoningModel = isReasoningGPTModel(model);
+  const synthesisPrompt = `Produce the final investigation report as a single valid JSON object for batchId '${batchId}' (incidentId: ${
+    incidentId ? `'${incidentId}'` : 'null'
+  }) strictly following the required 16-field JSON schema. Cite only observed tool outputs and evidenceReferences.`;
+
+  if (usesResponsesApi(client)) {
+    const response = await client.responses.create({
+      model,
+      input: [...memory.getResponseInput(), { role: 'user', content: synthesisPrompt }],
+      text: { format: { type: 'json_object' } },
+      ...(reasoningModel ? { reasoning: { effort: 'low' } } : { temperature: 0.1 }),
+    });
+    return response?.output_text || '';
+  }
+
+  const response = await client.chat.completions.create({
+    model,
+    messages: [...memory.getMessages(), { role: 'user', content: synthesisPrompt }],
     response_format: { type: 'json_object' },
+    ...(reasoningModel ? {} : { temperature: 0.1 }),
   });
 
   return response.choices?.[0]?.message?.content || '';
+}
+
+function recordToolOutputInMemory(memory, useResponses, toolCallId, payload) {
+  if (useResponses) {
+    memory.addResponseToolOutput(toolCallId, payload);
+  } else {
+    memory.addToolResult(toolCallId, payload);
+  }
 }
 
 async function executeAgentLoop({
@@ -130,7 +227,7 @@ async function executeAgentLoop({
   incidentId,
   batchId,
 }) {
-  const openAITools = toolRegistry.getOpenAITools();
+  const useResponses = usesResponsesApi(client);
   let finalReport = null;
 
   try {
@@ -150,37 +247,29 @@ async function executeAgentLoop({
           memory,
           reason: `Execution stopped after exceeding ${executionState.timeoutMs}ms timeout.`,
         });
-        await persistInvestigationSafe(investigationDoc, executionState, memory, finalReport);
+        await persistInvestigationSafe(
+          investigationDoc,
+          executionState,
+          memory,
+          finalReport,
+          useResponses
+        );
         return;
       }
 
       const iteration = executionState.incrementIteration();
 
-      const response = await client.chat.completions.create({
+      const turn = await callModelTurn({
+        client,
         model: executionState.model,
-        messages: memory.getMessages(),
-        tools: openAITools,
-        tool_choice: 'auto',
-        temperature: 0.1,
+        memory,
+        toolRegistry,
       });
 
-      const choice = response?.choices?.[0];
-      const assistantMessage = choice?.message;
-
-      if (!assistantMessage) {
-        throw new Error('OpenAI returned an empty completion choice.');
-      }
-
-      memory.addAssistantMessage(assistantMessage);
-
-      const toolCalls = Array.isArray(assistantMessage.tool_calls)
-        ? assistantMessage.tool_calls
-        : [];
-
-      if (toolCalls.length > 0) {
-        for (const tc of toolCalls) {
-          const toolName = tc.function?.name || 'unknown';
-          const rawArgs = tc.function?.arguments || '{}';
+      if (turn.toolCalls.length > 0) {
+        for (const tc of turn.toolCalls) {
+          const toolName = tc.name || 'unknown';
+          const rawArgs = tc.arguments || '{}';
 
           let parsedForDedup = {};
           try {
@@ -189,8 +278,10 @@ async function executeAgentLoop({
             parsedForDedup = {};
           }
 
-          // Duplicate tool-call guard (only if tool is allowlisted and args previously succeeded)
-          if (toolRegistry.hasTool(toolName) && executionState.isDuplicateCall(toolName, parsedForDedup)) {
+          if (
+            toolRegistry.hasTool(toolName) &&
+            executionState.isDuplicateCall(toolName, parsedForDedup)
+          ) {
             const dupPayload = {
               ok: false,
               errorCode: 'DUPLICATE_TOOL_CALL_PREVENTED',
@@ -207,7 +298,7 @@ async function executeAgentLoop({
               error: dupPayload.message,
               evidenceReferences: [],
             });
-            memory.addToolResult(tc.id, dupPayload);
+            recordToolOutputInMemory(memory, useResponses, tc.id, dupPayload);
             continue;
           }
 
@@ -232,17 +323,21 @@ async function executeAgentLoop({
           }
 
           memory.addEvidenceReferences(execResult.evidenceReferences);
-          memory.addToolResult(tc.id, execResult.output);
+          recordToolOutputInMemory(memory, useResponses, tc.id, execResult.output);
         }
 
-        // Persist progressive state after each tool-calling iteration
-        await persistInvestigationSafe(investigationDoc, executionState, memory, finalReport);
+        await persistInvestigationSafe(
+          investigationDoc,
+          executionState,
+          memory,
+          finalReport,
+          useResponses
+        );
         continue;
       }
 
-      // No tool calls requested: parse or request structured JSON report
       let parsed = parseAndGroundReport({
-        rawText: assistantMessage.content,
+        rawText: turn.text,
         incidentId,
         batchId,
         executionState,
@@ -312,11 +407,16 @@ async function executeAgentLoop({
         );
       }
 
-      await persistInvestigationSafe(investigationDoc, executionState, memory, finalReport);
+      await persistInvestigationSafe(
+        investigationDoc,
+        executionState,
+        memory,
+        finalReport,
+        useResponses
+      );
       return;
     }
 
-    // Reached max iterations without final answer
     executionState.finish('MAX_ITERATIONS_REACHED', 'MAX_ITERATIONS_REACHED');
     executionState.recordError(
       'ORCHESTRATOR',
@@ -332,7 +432,13 @@ async function executeAgentLoop({
       memory,
       reason: `Agent stopped safely after ${executionState.maxIterations} iterations without completing synthesis.`,
     });
-    await persistInvestigationSafe(investigationDoc, executionState, memory, finalReport);
+    await persistInvestigationSafe(
+      investigationDoc,
+      executionState,
+      memory,
+      finalReport,
+      useResponses
+    );
   } catch (error) {
     const safeError = sanitizeOpenAIError(error);
     executionState.recordError('OPENAI_API', safeError.code, safeError.message);
@@ -345,7 +451,13 @@ async function executeAgentLoop({
       memory,
       reason: `Agent halted safely due to LLM API error: ${safeError.message}`,
     });
-    await persistInvestigationSafe(investigationDoc, executionState, memory, finalReport);
+    await persistInvestigationSafe(
+      investigationDoc,
+      executionState,
+      memory,
+      finalReport,
+      useResponses
+    );
   }
 }
 
@@ -392,7 +504,8 @@ export async function runInvestigation({
 
   const investigationDoc = await Investigation.create({
     investigationId,
-    incidentId: context.incident?.incidentId || (incidentId ? incidentId.trim().toUpperCase() : null),
+    incidentId:
+      context.incident?.incidentId || (incidentId ? incidentId.trim().toUpperCase() : null),
     incidentRef: context.incident?._id || null,
     batchId: context.batchId,
     batchRef: context.batchRef,
@@ -401,7 +514,7 @@ export async function runInvestigation({
     model: resolvedModel,
     maxIterations: resolvedMaxIterations,
     startedAt: executionState.startedAt,
-    conversationMessages: memory.getMessages(),
+    conversationMessages: memory.getResponseInput(),
     isSynthetic: true,
   });
 
@@ -421,7 +534,7 @@ export async function runInvestigation({
         memory,
         reason: safeError.message,
       });
-      await persistInvestigationSafe(investigationDoc, executionState, memory, fallback);
+      await persistInvestigationSafe(investigationDoc, executionState, memory, fallback, true);
       return Investigation.findOne({ investigationId }).populate('batchRef incidentRef').lean();
     }
   }
@@ -535,7 +648,7 @@ export async function resumeInvestigation({
         memory,
         reason: safeError.message,
       });
-      await persistInvestigationSafe(investigationDoc, executionState, memory, fallback);
+      await persistInvestigationSafe(investigationDoc, executionState, memory, fallback, true);
       return Investigation.findOne({ investigationId: normalizedId })
         .populate('batchRef incidentRef')
         .lean();

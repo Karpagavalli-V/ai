@@ -43,6 +43,7 @@ export function InvestigationPage() {
   const [selectedIncidentId, setSelectedIncidentId] = useState(initialIncidentParam);
   const [selectedBatchId, setSelectedBatchId] = useState(initialBatchParam);
   const [userRequest, setUserRequest] = useState('');
+  const [selectedModel, setSelectedModel] = useState('gpt-6.2-astra');
   const [maxIterations, setMaxIterations] = useState(8);
 
   const [activeId, setActiveId] = useState(routeInvestigationId || '');
@@ -109,6 +110,7 @@ export function InvestigationPage() {
           ? { incidentId: selectedIncidentId }
           : { batchId: selectedBatchId }),
         ...(userRequest.trim() ? { userRequest: userRequest.trim() } : {}),
+        model: selectedModel,
         maxIterations: Number(maxIterations),
       };
 
@@ -274,21 +276,39 @@ export function InvestigationPage() {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-700">
-                Max Tool-Loop Iterations
-              </label>
-              <select
-                value={maxIterations}
-                onChange={(e) => setMaxIterations(Number(e.target.value))}
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
-              >
-                {[3, 5, 8, 10, 12].map((n) => (
-                  <option key={n} value={n}>
-                    {n} iterations
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-medium text-slate-700">GPT Model</label>
+                <select
+                  value={selectedModel}
+                  onChange={(e) => setSelectedModel(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                >
+                  <option value="gpt-6.2-astra">gpt-6.2-astra (Latest Flagship)</option>
+                  <option value="gpt-6.2-sol">gpt-6.2-sol (Latest Efficient)</option>
+                  <option value="gpt-5.5">gpt-5.5</option>
+                  <option value="gpt-5.4-mini">gpt-5.4-mini</option>
+                  <option value="gpt-4.1">gpt-4.1</option>
+                  <option value="gpt-4o-mini">gpt-4o-mini</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700">
+                  Max Iterations
+                </label>
+                <select
+                  value={maxIterations}
+                  onChange={(e) => setMaxIterations(Number(e.target.value))}
+                  className="mt-1 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-slate-900 focus:outline-none"
+                >
+                  {[3, 5, 8, 10, 12].map((n) => (
+                    <option key={n} value={n}>
+                      {n} iterations
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <button
