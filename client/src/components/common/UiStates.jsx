@@ -1,56 +1,120 @@
 import { AlertTriangle, Inbox, Loader2, RefreshCw } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/utils';
 
-export function PageHeader({ title, subtitle, actions }) {
+export function SyntheticDataBadge() {
   return (
-    <div className="mb-6 flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-slate-900">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-slate-600">{subtitle}</p>}
+    <Badge
+      variant="outline"
+      className="border-warning/40 bg-warning/10 text-warning-foreground font-medium"
+    >
+      Synthetic MongoDB Data
+    </Badge>
+  );
+}
+
+export function PageHeader({ title, subtitle, description, actions, showBadge = true }) {
+  const text = description ?? subtitle;
+  return (
+    <div className="mb-6 flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
+          {showBadge && <SyntheticDataBadge />}
+        </div>
+        {text && <p className="mt-1 text-sm text-muted-foreground">{text}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
 
-export function LoadingState({ message = 'Loading records from MongoDB...' }) {
+export function StatCard({ label, value, note, hint, icon, className }) {
+  const footerText = hint ?? note;
   return (
-    <div className="flex flex-col items-center justify-center rounded-lg border border-slate-200 bg-white py-14 text-slate-500">
-      <Loader2 className="h-6 w-6 animate-spin text-slate-600" />
-      <p className="mt-3 text-sm font-medium">{message}</p>
+    <div
+      className={cn(
+        'rounded-xl border border-border bg-card p-5 text-card-foreground shadow-card transition-colors',
+        className
+      )}
+    >
+      <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+        <span>{label}</span>
+        {icon && <span className="text-primary">{icon}</span>}
+      </div>
+      <div className="mt-2 text-3xl font-semibold tracking-tight text-foreground">{value}</div>
+      {footerText && <div className="mt-1 text-xs text-muted-foreground">{footerText}</div>}
+    </div>
+  );
+}
+
+export function Panel({ title, description, children, action, className, bodyClassName }) {
+  return (
+    <section
+      className={cn(
+        'rounded-xl border border-border bg-card text-card-foreground shadow-card',
+        className
+      )}
+    >
+      {(title || action) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
+          <div>
+            {title && <h2 className="text-sm font-semibold text-foreground">{title}</h2>}
+            {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
+          </div>
+          {action && <div className="flex items-center gap-2">{action}</div>}
+        </div>
+      )}
+      <div className={cn('p-5', bodyClassName)}>{children}</div>
+    </section>
+  );
+}
+
+export function LoadingState({ message = 'Loading records from MongoDB...', rows = 4 }) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-6 shadow-card" aria-label="Loading">
+      <div className="mb-4 flex items-center gap-2.5 text-sm font-medium text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin text-primary" />
+        <span>{message}</span>
+      </div>
+      <div className="space-y-3">
+        {Array.from({ length: rows }, (_, i) => (
+          <Skeleton key={i} className="h-10 w-full" />
+        ))}
+      </div>
     </div>
   );
 }
 
 export function ErrorBanner({ message, onRetry }) {
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex items-start gap-2.5">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+    <div className="flex flex-col gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-sm sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-start gap-3">
+        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
         <div>
-          <p className="font-medium">Unable to load backend data</p>
-          <p className="mt-0.5 text-red-700">{message}</p>
+          <p className="font-semibold text-foreground">Unable to load backend data</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{message}</p>
         </div>
       </div>
       {onRetry && (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
+        <Button variant="outline" size="sm" onClick={onRetry} className="shrink-0">
+          <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
           Retry
-        </button>
+        </Button>
       )}
     </div>
   );
 }
 
-export function EmptyState({ title = 'No matching records', description }) {
+export function EmptyState({ title = 'No matching records', description, hint }) {
+  const text = hint ?? description;
   return (
-    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white py-12 text-center">
-      <Inbox className="h-8 w-8 text-slate-400" />
-      <p className="mt-3 text-sm font-medium text-slate-900">{title}</p>
-      {description && <p className="mt-1 max-w-md text-xs text-slate-500">{description}</p>}
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card py-12 text-center shadow-card">
+      <Inbox className="h-8 w-8 text-muted-foreground" />
+      <p className="mt-3 text-sm font-medium text-foreground">{title}</p>
+      {text && <p className="mt-1 max-w-md text-xs text-muted-foreground">{text}</p>}
     </div>
   );
 }

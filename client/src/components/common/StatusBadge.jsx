@@ -1,65 +1,70 @@
+import { cn } from '@/lib/utils';
+
 const BADGE_STYLES = {
   // Batch statuses
-  RELEASED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  DISTRIBUTED: 'bg-sky-50 text-sky-700 border-sky-200',
-  IN_TRANSIT: 'bg-blue-50 text-blue-700 border-blue-200',
-  UNDER_INVESTIGATION: 'bg-amber-50 text-amber-800 border-amber-300',
-  HOLD: 'bg-orange-50 text-orange-800 border-orange-300',
-  QUARANTINED: 'bg-rose-50 text-rose-800 border-rose-300',
-  RECALLED: 'bg-red-100 text-red-900 border-red-300',
+  RELEASED: 'bg-success/15 text-success border-success/30',
+  DISTRIBUTED: 'bg-info/15 text-info border-info/30',
+  IN_TRANSIT: 'bg-info/15 text-info border-info/30',
+  UNDER_INVESTIGATION: 'bg-warning/15 text-warning-foreground border-warning/40',
+  HOLD: 'bg-warning/15 text-warning-foreground border-warning/40',
+  QUARANTINED: 'bg-destructive/15 text-destructive border-destructive/30',
+  RECALLED: 'bg-destructive/15 text-destructive border-destructive/40',
 
   // Incident severities
-  CRITICAL: 'bg-red-100 text-red-800 border-red-300',
-  HIGH: 'bg-orange-50 text-orange-800 border-orange-300',
-  MEDIUM: 'bg-amber-50 text-amber-800 border-amber-300',
-  LOW: 'bg-slate-100 text-slate-700 border-slate-300',
+  CRITICAL: 'bg-destructive/15 text-destructive border-destructive/40',
+  HIGH: 'bg-warning/15 text-warning-foreground border-warning/40',
+  MEDIUM: 'bg-info/15 text-info border-info/30',
+  LOW: 'bg-muted text-muted-foreground border-border',
 
   // Incident statuses
-  OPEN: 'bg-red-50 text-red-700 border-red-200',
-  INVESTIGATING: 'bg-amber-50 text-amber-800 border-amber-200',
-  PENDING_APPROVAL: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  RESOLVED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  CLOSED: 'bg-slate-100 text-slate-600 border-slate-300',
+  OPEN: 'bg-destructive/15 text-destructive border-destructive/30',
+  INVESTIGATING: 'bg-warning/15 text-warning-foreground border-warning/40',
+  PENDING_APPROVAL: 'bg-info/15 text-info border-info/30',
+  RESOLVED: 'bg-success/15 text-success border-success/30',
+  CLOSED: 'bg-muted text-muted-foreground border-border',
 
   // Document verification statuses
-  VERIFIED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  PENDING: 'bg-slate-100 text-slate-700 border-slate-300',
-  MISSING: 'bg-red-100 text-red-800 border-red-300',
-  DISCREPANCY: 'bg-amber-100 text-amber-900 border-amber-300',
-  REJECTED: 'bg-rose-100 text-rose-800 border-rose-300',
+  VERIFIED: 'bg-success/15 text-success border-success/30',
+  PENDING: 'bg-muted text-muted-foreground border-border',
+  MISSING: 'bg-destructive/15 text-destructive border-destructive/40',
+  DISCREPANCY: 'bg-warning/15 text-warning-foreground border-warning/40',
+  REJECTED: 'bg-destructive/15 text-destructive border-destructive/30',
 
   // Investigation & tool statuses
-  RUNNING: 'bg-blue-50 text-blue-700 border-blue-200',
-  COMPLETED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  FAILED: 'bg-red-100 text-red-800 border-red-300',
-  INSUFFICIENT_EVIDENCE: 'bg-amber-50 text-amber-800 border-amber-300',
-  MAX_ITERATIONS_REACHED: 'bg-orange-50 text-orange-800 border-orange-300',
-  TIMED_OUT: 'bg-rose-50 text-rose-800 border-rose-300',
-  SUCCESS: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  ERROR: 'bg-red-100 text-red-800 border-red-300',
-  BLOCKED_DUPLICATE: 'bg-slate-100 text-slate-700 border-slate-300',
-  BLOCKED_UNAUTHORIZED: 'bg-red-100 text-red-800 border-red-300',
-  VALIDATION_ERROR: 'bg-amber-100 text-amber-900 border-amber-300',
-  CONFIRMED_DISCREPANCY: 'bg-amber-100 text-amber-900 border-amber-300',
-  UNVERIFIED_RISK: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-  DATA_INTEGRITY_WARNING: 'bg-rose-100 text-rose-800 border-rose-300',
-  CONFIRMED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  UNVERIFIED: 'bg-slate-100 text-slate-700 border-slate-300',
-  IMMEDIATE: 'bg-red-100 text-red-800 border-red-300',
-  UNKNOWN: 'bg-slate-100 text-slate-600 border-slate-300',
+  RUNNING: 'bg-info/15 text-info border-info/30',
+  COMPLETED: 'bg-success/15 text-success border-success/30',
+  FAILED: 'bg-destructive/15 text-destructive border-destructive/40',
+  INSUFFICIENT_EVIDENCE: 'bg-warning/15 text-warning-foreground border-warning/40',
+  MAX_ITERATIONS_REACHED: 'bg-warning/15 text-warning-foreground border-warning/40',
+  TIMED_OUT: 'bg-destructive/15 text-destructive border-destructive/30',
+  SUCCESS: 'bg-success/15 text-success border-success/30',
+  ERROR: 'bg-destructive/15 text-destructive border-destructive/40',
+  BLOCKED_DUPLICATE: 'bg-muted text-muted-foreground border-border',
+  BLOCKED_UNAUTHORIZED: 'bg-destructive/15 text-destructive border-destructive/40',
+  VALIDATION_ERROR: 'bg-warning/15 text-warning-foreground border-warning/40',
+  CONFIRMED_DISCREPANCY: 'bg-warning/15 text-warning-foreground border-warning/40',
+  UNVERIFIED_RISK: 'bg-info/15 text-info border-info/30',
+  DATA_INTEGRITY_WARNING: 'bg-destructive/15 text-destructive border-destructive/40',
+  CONFIRMED: 'bg-success/15 text-success border-success/30',
+  UNVERIFIED: 'bg-muted text-muted-foreground border-border',
+  IMMEDIATE: 'bg-destructive/15 text-destructive border-destructive/40',
+  UNKNOWN: 'bg-muted text-muted-foreground border-border',
 };
 
 export function StatusBadge({ value, className = '' }) {
   const normalized = String(value || 'UNKNOWN').toUpperCase();
   const label = normalized.replace(/_/g, ' ');
-  const style =
-    BADGE_STYLES[normalized] || 'bg-slate-100 text-slate-700 border-slate-300';
+  const style = BADGE_STYLES[normalized] || 'bg-muted text-muted-foreground border-border';
 
   return (
     <span
-      className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium tracking-tight ${style} ${className}`}
+      className={cn(
+        'inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize tracking-tight',
+        style,
+        className
+      )}
     >
-      {label}
+      {label.toLowerCase()}
     </span>
   );
 }

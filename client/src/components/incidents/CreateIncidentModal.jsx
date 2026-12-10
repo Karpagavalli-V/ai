@@ -1,5 +1,24 @@
 import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { extractApiError } from '../../services/apiClient.js';
 import { createIncident } from '../../services/recallService.js';
 
@@ -29,16 +48,13 @@ export function CreateIncidentModal({ isOpen, onClose, batches, defaultBatchId =
     }
   }, [isOpen, defaultBatchId, batches]);
 
-  if (!isOpen) {
-    return null;
-  }
-
   async function handleSubmit(event) {
     event.preventDefault();
     setSubmitting(true);
     setError('');
     try {
       const created = await createIncident(form);
+      toast.success(`Incident ${created.incidentId} recorded in MongoDB`);
       onCreated(created);
       onClose();
     } catch (err) {
@@ -49,124 +65,108 @@ export function CreateIncidentModal({ isOpen, onClose, batches, defaultBatchId =
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-      <div className="w-full max-w-lg rounded-lg border border-slate-200 bg-white shadow-lg">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">Report Safety Incident</h2>
-            <p className="text-xs text-slate-500">
-              Creates a synthetic incident linked to an existing batch in MongoDB.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-            aria-label="Close modal"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open && !submitting) onClose(); }}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Report Safety Incident</DialogTitle>
+          <DialogDescription>
+            Creates a synthetic incident linked to an existing batch in MongoDB.
+          </DialogDescription>
+        </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4 px-5 py-4">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {error && (
-            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
               {error}
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700">Target Batch</label>
-            <select
-              required
+          <div className="space-y-1.5">
+            <Label htmlFor="inc-batch">Target Batch</Label>
+            <Select
               value={form.batchId}
-              onChange={(e) => setForm((prev) => ({ ...prev, batchId: e.target.value }))}
-              className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+              onValueChange={(value) => setForm((prev) => ({ ...prev, batchId: value }))}
             >
-              <option value="" disabled>
-                Select a batch...
-              </option>
-              {batches.map((batch) => (
-                <option key={batch.batchId} value={batch.batchId}>
-                  {batch.batchId} — {batch.product?.productName || batch.productId}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="inc-batch">
+                <SelectValue placeholder="Select a batch..." />
+              </SelectTrigger>
+              <SelectContent>
+                {batches.map((batch) => (
+                  <SelectItem key={batch.batchId} value={batch.batchId}>
+                    {batch.batchId} — {batch.product?.productName || batch.productId}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Incident Type</label>
-              <input
+            <div className="space-y-1.5">
+              <Label htmlFor="inc-type">Incident Type</Label>
+              <Input
+                id="inc-type"
                 type="text"
                 required
                 minLength={2}
                 placeholder="e.g. Potential contamination"
                 value={form.incidentType}
                 onChange={(e) => setForm((prev) => ({ ...prev, incidentType: e.target.value }))}
-                className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Severity</label>
-              <select
+            <div className="space-y-1.5">
+              <Label htmlFor="inc-severity">Severity</Label>
+              <Select
                 value={form.severity}
-                onChange={(e) => setForm((prev) => ({ ...prev, severity: e.target.value }))}
-                className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+                onValueChange={(value) => setForm((prev) => ({ ...prev, severity: value }))}
               >
-                {SEVERITIES.map((sev) => (
-                  <option key={sev} value={sev}>
-                    {sev}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="inc-severity">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SEVERITIES.map((sev) => (
+                    <SelectItem key={sev} value={sev}>
+                      {sev}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700">Reported By</label>
-            <input
+          <div className="space-y-1.5">
+            <Label htmlFor="inc-reporter">Reported By</Label>
+            <Input
+              id="inc-reporter"
               type="text"
               value={form.reportedBy}
               onChange={(e) => setForm((prev) => ({ ...prev, reportedBy: e.target.value }))}
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-slate-700">
-              Incident Description (min 10 characters)
-            </label>
-            <textarea
+          <div className="space-y-1.5">
+            <Label htmlFor="inc-desc">Incident Description (min 10 characters)</Label>
+            <Textarea
+              id="inc-desc"
               required
               minLength={10}
               rows={3}
               placeholder="Describe the observed product safety issue, affected region, or quality signal..."
               value={form.description}
               onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-md border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-            >
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
-            >
+            </Button>
+            <Button type="submit" disabled={submitting || !form.batchId}>
               {submitting ? 'Creating...' : 'Create Incident'}
-            </button>
-          </div>
+            </Button>
+          </DialogFooter>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -10,6 +10,11 @@ export function AppProvider({ children }) {
     connected: false,
     status: 'checking',
     databaseStatus: 'unknown',
+    databaseName: null,
+    agentModel: null,
+    apiKeyConfigured: false,
+    uptimeSeconds: null,
+    phase: null,
     lastChecked: null,
   });
 
@@ -22,6 +27,10 @@ export function AppProvider({ children }) {
         status: data?.status || 'unknown',
         databaseStatus: data?.database?.status || 'unknown',
         databaseName: data?.database?.name || null,
+        agentModel: data?.agent?.model || null,
+        apiKeyConfigured: Boolean(data?.agent?.apiKeyConfigured),
+        uptimeSeconds: data?.uptimeSeconds ?? null,
+        phase: data?.phase || null,
         lastChecked: new Date().toISOString(),
       });
     } catch {
@@ -31,6 +40,10 @@ export function AppProvider({ children }) {
         status: 'offline',
         databaseStatus: 'disconnected',
         databaseName: null,
+        agentModel: null,
+        apiKeyConfigured: false,
+        uptimeSeconds: null,
+        phase: null,
         lastChecked: new Date().toISOString(),
       });
     }

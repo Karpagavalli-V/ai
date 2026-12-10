@@ -1,4 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Toaster } from '@/components/ui/sonner';
 import { AppProvider } from './context/AppContext.jsx';
 import { AppShell } from './layouts/AppShell.jsx';
 import { ApprovalCenterPlaceholderPage } from './pages/ApprovalCenterPlaceholderPage.jsx';
@@ -9,6 +10,7 @@ import { DashboardPage } from './pages/DashboardPage.jsx';
 import { IncidentsPage } from './pages/IncidentsPage.jsx';
 import { InvestigationPage } from './pages/InvestigationPage.jsx';
 import { ProductsPage } from './pages/ProductsPage.jsx';
+import { SystemStatusPage } from './pages/SystemStatusPage.jsx';
 
 export default function App() {
   return (
@@ -25,9 +27,12 @@ export default function App() {
             <Route path="/investigation/:id" element={<InvestigationPage />} />
             <Route path="/approvals" element={<ApprovalCenterPlaceholderPage />} />
             <Route path="/audit-logs" element={<AuditLogsPlaceholderPage />} />
+            <Route path="/audit" element={<Navigate to="/audit-logs" replace />} />
+            <Route path="/settings" element={<SystemStatusPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
+        <Toaster richColors />
       </BrowserRouter>
     </AppProvider>
   );

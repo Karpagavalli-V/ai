@@ -1,6 +1,22 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Search } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import {
   EmptyState,
   ErrorBanner,
@@ -19,7 +35,7 @@ export function ProductsPage() {
 
   const categories = useMemo(() => {
     if (!products) return ['ALL'];
-    const unique = Array.from(new Set(products.map((p) => p.category))).sort();
+    const unique = Array.from(new Set(products.map((p) => p.category).filter(Boolean))).sort();
     return ['ALL', ...unique];
   }, [products]);
 
@@ -43,35 +59,36 @@ export function ProductsPage() {
     <div>
       <PageHeader
         title="Products Registry"
-        subtitle="Synthetic catalog of food, spice, dairy, beverage, and nutraceutical SKUs linked to production batches."
+        description="Synthetic catalog of food, spice, dairy, beverage, and nutraceutical SKUs linked to production batches in MongoDB."
       />
 
-      {/* Filter Bar */}
-      <div className="mb-4 flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mb-4 flex flex-col gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1 sm:max-w-sm">
-          <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-          <input
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
             type="text"
             placeholder="Search by product, ID, manufacturer, or GTIN..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-md border border-slate-300 py-1.5 pr-3 pl-9 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+            className="pl-9"
+            aria-label="Search products"
           />
         </div>
 
-        <div className="flex items-center gap-2">
-          <label className="text-xs font-medium text-slate-600">Category:</label>
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-          >
-            {categories.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat === 'ALL' ? 'All Categories' : cat}
-              </option>
-            ))}
-          </select>
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs font-medium text-muted-foreground">Category:</span>
+          <Select value={category} onValueChange={setCategory}>
+            <SelectTrigger className="w-52 bg-background" aria-label="Category filter">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {categories.map((cat) => (
+                <SelectItem key={cat} value={cat}>
+                  {cat === 'ALL' ? 'All Categories' : cat}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
@@ -81,63 +98,79 @@ export function ProductsPage() {
       {!loading && !error && filteredProducts.length === 0 && (
         <EmptyState
           title="No products matched your filters"
-          description="Try clearing the search query or selecting All Categories."
+          hint="Try clearing the search query or selecting All Categories."
         />
       )}
 
       {!loading && !error && filteredProducts.length > 0 && (
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">Product ID</th>
-                  <th className="px-4 py-3">Product Details</th>
-                  <th className="px-4 py-3">Category</th>
-                  <th className="px-4 py-3">Manufacturer</th>
-                  <th className="px-4 py-3">GTIN</th>
-                  <th className="px-4 py-3 text-right">Batches</th>
-                  <th className="px-4 py-3 text-right">Total Units</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {filteredProducts.map((product) => (
-                  <tr key={product.productId} className="hover:bg-slate-50">
-                    <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-800">
-                      {product.productId}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-slate-900">{product.productName}</div>
-                      <div className="mt-0.5 max-w-md text-xs text-slate-500">
-                        {product.description}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-700">{product.category}</td>
-                    <td className="px-4 py-3">
-                      <div className="text-sm font-medium text-slate-900">
-                        {product.manufacturerName}
-                      </div>
-                      <div className="font-mono text-[11px] text-slate-500">
-                        {product.manufacturerId}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-700">{product.gtin}</td>
-                    <td className="px-4 py-3 text-right">
-                      <Link
-                        to={`/batches?productId=${encodeURIComponent(product.productId)}`}
-                        className="inline-flex items-center rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-xs font-medium text-indigo-700 hover:bg-indigo-50"
-                      >
-                        {product.batchCount} batch{product.batchCount === 1 ? '' : 'es'}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-xs text-slate-700">
-                      {formatNumber(product.totalProductionUnits)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Product ID
+                </TableHead>
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Product Details
+                </TableHead>
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Category
+                </TableHead>
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Manufacturer
+                </TableHead>
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  GTIN
+                </TableHead>
+                <TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
+                  Batches
+                </TableHead>
+                <TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
+                  Total Units
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredProducts.map((product) => (
+                <TableRow key={product.productId}>
+                  <TableCell className="px-4 py-3 font-mono text-xs font-semibold text-foreground">
+                    {product.productId}
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    <div className="font-medium text-foreground">{product.productName}</div>
+                    <div className="mt-0.5 max-w-md whitespace-normal text-xs text-muted-foreground">
+                      {product.description}
+                    </div>
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-xs text-muted-foreground">
+                    {product.category}
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    <div className="text-sm font-medium text-foreground">
+                      {product.manufacturerName}
+                    </div>
+                    <div className="font-mono text-[11px] text-muted-foreground">
+                      {product.manufacturerId}
+                    </div>
+                  </TableCell>
+                  <TableCell className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                    {product.gtin}
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-right">
+                    <Link
+                      to={`/batches?productId=${encodeURIComponent(product.productId)}`}
+                      className="inline-flex items-center rounded-md border border-border bg-accent/60 px-2.5 py-0.5 font-mono text-xs font-medium text-primary transition-colors hover:bg-accent"
+                    >
+                      {product.batchCount} batch{product.batchCount === 1 ? '' : 'es'}
+                    </Link>
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-right font-mono text-xs text-foreground">
+                    {formatNumber(product.totalProductionUnits)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </div>
       )}
     </div>

@@ -1,6 +1,22 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Bot, Plus } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { StatusBadge } from '../components/common/StatusBadge.jsx';
 import {
   EmptyState,
@@ -44,50 +60,51 @@ export function IncidentsPage() {
     <div>
       <PageHeader
         title="Safety Incidents"
-        subtitle="Product safety signals, contamination alerts, temperature excursions, and packaging defects tied to batches."
+        description="Product safety signals, contamination alerts, temperature excursions, and packaging defects tied to batches."
         actions={
-          <button
+          <Button
             type="button"
+            size="sm"
             onClick={() => setModalOpen(true)}
             disabled={loading || batches.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-4 w-4" />
             Report Incident
-          </button>
+          </Button>
         }
       />
 
-      {/* Filter Bar */}
-      <div className="mb-4 flex flex-wrap items-center gap-4 rounded-lg border border-slate-200 bg-white p-3">
-        <div className="flex items-center gap-2">
-          <label className="text-xs font-medium text-slate-600">Severity:</label>
-          <select
-            value={severityFilter}
-            onChange={(e) => setSeverityFilter(e.target.value)}
-            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-          >
-            {SEVERITIES.map((sev) => (
-              <option key={sev} value={sev}>
-                {sev === 'ALL' ? 'All Severities' : sev}
-              </option>
-            ))}
-          </select>
+      <div className="mb-4 flex flex-wrap items-center gap-4 rounded-xl border border-border bg-card p-3.5 shadow-card">
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs font-medium text-muted-foreground">Severity:</span>
+          <Select value={severityFilter} onValueChange={setSeverityFilter}>
+            <SelectTrigger className="w-44 bg-background" aria-label="Severity filter">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SEVERITIES.map((sev) => (
+                <SelectItem key={sev} value={sev}>
+                  {sev === 'ALL' ? 'All Severities' : sev}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
-        <div className="flex items-center gap-2">
-          <label className="text-xs font-medium text-slate-600">Status:</label>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-          >
-            {STATUSES.map((st) => (
-              <option key={st} value={st}>
-                {st === 'ALL' ? 'All Statuses' : st.replace(/_/g, ' ')}
-              </option>
-            ))}
-          </select>
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs font-medium text-muted-foreground">Status:</span>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-52 bg-background" aria-label="Status filter">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {STATUSES.map((st) => (
+                <SelectItem key={st} value={st}>
+                  {st === 'ALL' ? 'All Statuses' : st.replace(/_/g, ' ')}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
@@ -97,71 +114,89 @@ export function IncidentsPage() {
       {!loading && !error && incidents.length === 0 && (
         <EmptyState
           title="No incidents match the selected filters"
-          description="Adjust severity/status filters or create a new safety incident."
+          hint="Adjust severity or status filters, or report a new safety incident."
         />
       )}
 
       {!loading && !error && incidents.length > 0 && (
-        <div className="space-y-3">
-          {incidents.map((incident) => (
-            <div
-              key={incident.incidentId}
-              className="rounded-lg border border-slate-200 bg-white p-4 transition-colors hover:border-slate-300"
-            >
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs font-semibold text-slate-800">
-                    {incident.incidentId}
-                  </span>
-                  <StatusBadge value={incident.severity} />
-                  <StatusBadge value={incident.status} />
-                  <span className="text-xs text-slate-500">
-                    • Batch{' '}
+        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Incident
+                </TableHead>
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Batch & Product
+                </TableHead>
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Reported By
+                </TableHead>
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Severity
+                </TableHead>
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Status
+                </TableHead>
+                <TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
+                  Actions
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {incidents.map((incident) => (
+                <TableRow key={incident.incidentId}>
+                  <TableCell className="max-w-md whitespace-normal px-4 py-3">
+                    <div className="font-semibold text-foreground">{incident.incidentType}</div>
+                    <div className="mt-0.5 text-xs text-muted-foreground">
+                      <span className="font-mono font-medium">{incident.incidentId}</span> •{' '}
+                      {formatDateTime(incident.createdAt)}
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                      {incident.description}
+                    </p>
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
                     <Link
                       to={`/batches/${incident.batchId}`}
-                      className="font-mono font-semibold text-indigo-700 hover:underline"
+                      className="font-mono text-xs font-semibold text-primary hover:underline"
                     >
                       {incident.batchId}
                     </Link>
-                  </span>
-                </div>
-                <span className="text-xs text-slate-500">
-                  {formatDateTime(incident.createdAt)}
-                </span>
-              </div>
-
-              <h3 className="mt-2 text-sm font-semibold text-slate-900">
-                {incident.incidentType}
-                {incident.product?.productName && (
-                  <span className="ml-2 font-normal text-slate-500">
-                    — {incident.product.productName} ({incident.product.manufacturerName})
-                  </span>
-                )}
-              </h3>
-
-              <p className="mt-1 text-sm leading-relaxed text-slate-600">
-                {incident.description}
-              </p>
-
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs text-slate-500">
-                <span>Reported by: {incident.reportedBy}</span>
-                <div className="flex items-center gap-4">
-                  <Link
-                    to={`/batches/${incident.batchId}`}
-                    className="font-medium text-slate-700 hover:text-slate-900"
-                  >
-                    Inspect Batch Trace →
-                  </Link>
-                  <Link
-                    to={`/investigation?incidentId=${encodeURIComponent(incident.incidentId)}`}
-                    className="font-medium text-indigo-700 hover:underline"
-                  >
-                    Investigate with AI →
-                  </Link>
-                </div>
-              </div>
-            </div>
-          ))}
+                    {incident.product?.productName && (
+                      <div className="mt-0.5 text-xs text-muted-foreground">
+                        {incident.product.productName}
+                      </div>
+                    )}
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-xs text-muted-foreground">
+                    {incident.reportedBy}
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    <StatusBadge value={incident.severity} />
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    <StatusBadge value={incident.status} />
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-right">
+                    <div className="flex items-center justify-end gap-2">
+                      <Button asChild variant="outline" size="sm">
+                        <Link to={`/batches/${incident.batchId}`}>Trace</Link>
+                      </Button>
+                      <Button asChild size="sm">
+                        <Link
+                          to={`/investigation?incidentId=${encodeURIComponent(incident.incidentId)}`}
+                        >
+                          <Bot className="h-3.5 w-3.5" />
+                          Investigate
+                        </Link>
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </div>
       )}
 

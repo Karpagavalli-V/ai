@@ -1,35 +1,60 @@
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertOctagon,
+  Bot,
   Boxes,
   CheckSquare,
-  FileSearch,
+  FileClock,
   LayoutDashboard,
-  Menu,
   Package,
   RefreshCw,
-  ScrollText,
-  ShieldAlert,
-  X,
+  Search,
+  Settings,
+  ShieldCheck,
 } from 'lucide-react';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Input } from '@/components/ui/input';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+} from '@/components/ui/sidebar';
 import { useAppContext } from '../context/AppContext.jsx';
 
-const NAV_SECTIONS = [
+const NAV_GROUPS = [
   {
-    label: 'Core Operations',
+    label: 'Monitor',
     items: [
-      { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-      { to: '/products', label: 'Products', icon: Package },
-      { to: '/batches', label: 'Batches', icon: Boxes },
-      { to: '/incidents', label: 'Incidents', icon: AlertOctagon },
-      { to: '/investigation', label: 'Investigation', icon: FileSearch },
+      { title: 'Overview', url: '/', icon: LayoutDashboard, end: true },
+      { title: 'Products', url: '/products', icon: Package },
+      { title: 'Batch Tracking', url: '/batches', icon: Boxes },
+      { title: 'Incidents', url: '/incidents', icon: AlertOctagon },
     ],
   },
   {
-    label: 'Governance (Phase 3–4)',
+    label: 'Respond',
     items: [
-      { to: '/approvals', label: 'Approval Center', icon: CheckSquare, badge: 'Soon' },
-      { to: '/audit-logs', label: 'Audit Logs', icon: ScrollText, badge: 'Soon' },
+      { title: 'AI Investigation', url: '/investigation', icon: Bot },
+      { title: 'Approvals', url: '/approvals', icon: CheckSquare, badge: 'Phase 3' },
+    ],
+  },
+  {
+    label: 'Govern',
+    items: [
+      { title: 'Audit Logs', url: '/audit-logs', icon: FileClock, badge: 'Phase 4' },
+      { title: 'System Status', url: '/settings', icon: Settings },
     ],
   },
 ];
@@ -37,16 +62,19 @@ const NAV_SECTIONS = [
 const ROUTE_TITLES = {
   '/': 'Executive Risk Overview',
   '/products': 'Product Registry',
-  '/batches': 'Batch Traceability',
+  '/batches': 'Batch Tracking & Traceability',
   '/incidents': 'Safety Incidents',
-  '/investigation': 'Autonomous Investigation',
-  '/approvals': 'Human Approval Center',
-  '/audit-logs': 'Agent Audit Logs',
+  '/investigation': 'Autonomous AI Investigation',
+  '/approvals': 'Human-in-the-Loop Approval Center',
+  '/audit-logs': 'Agent & Compliance Audit Logs',
+  '/settings': 'System & Agent Diagnostics',
 };
 
 export function AppShell() {
-  const { sidebarOpen, setSidebarOpen, health, refreshHealth } = useAppContext();
+  const { health, refreshHealth } = useAppContext();
   const location = useLocation();
+  const navigate = useNavigate();
+  const [globalQuery, setGlobalQuery] = useState('');
 
   const pageTitle =
     ROUTE_TITLES[location.pathname] ||
@@ -56,151 +84,144 @@ export function AppShell() {
         ? 'Autonomous Investigation Detail'
         : 'RecallPilot AI');
 
-  const sidebarContent = (
-    <div className="flex h-full flex-col border-r border-slate-200 bg-white">
-      <div className="flex h-14 items-center justify-between border-b border-slate-200 px-4">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-slate-900 text-white">
-            <ShieldAlert className="h-4 w-4" />
-          </div>
-          <div>
-            <div className="text-sm font-semibold tracking-tight text-slate-900">
-              RecallPilot AI
-            </div>
-            <div className="text-[11px] text-slate-500">Supply-Chain Risk Console</div>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setSidebarOpen(false)}
-          className="rounded p-1 text-slate-500 hover:bg-slate-100 lg:hidden"
-          aria-label="Close navigation"
-        >
-          <X className="h-4 w-4" />
-        </button>
-      </div>
+  const isActive = (url, end) =>
+    end ? location.pathname === url : location.pathname.startsWith(url);
 
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
-        {NAV_SECTIONS.map((section) => (
-          <div key={section.label}>
-            <div className="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              {section.label}
-            </div>
-            <ul className="mt-2 space-y-1">
-              {section.items.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <li key={item.to}>
-                    <NavLink
-                      to={item.to}
-                      end={item.end}
-                      onClick={() => setSidebarOpen(false)}
-                      className={({ isActive }) =>
-                        `flex items-center justify-between rounded-md px-2.5 py-2 text-sm font-medium transition-colors ${
-                          isActive
-                            ? 'bg-slate-900 text-white'
-                            : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                        }`
-                      }
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <span>{item.label}</span>
-                      </span>
-                      {item.badge && (
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
-                          {item.badge}
-                        </span>
-                      )}
-                    </NavLink>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </nav>
-
-      <div className="border-t border-slate-200 p-3">
-        <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-600">
-          <div className="font-medium text-slate-800">Phase 2: Autonomous Agent</div>
-          <div className="mt-0.5 text-[11px] text-slate-500">
-            OpenAI tool-calling engine active. Approvals & Audit Logs next.
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+  function handleGlobalSearch(event) {
+    event.preventDefault();
+    const term = globalQuery.trim();
+    if (!term) return;
+    navigate(`/batches?search=${encodeURIComponent(term)}`);
+    setGlobalQuery('');
+  }
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
-      {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 lg:block">{sidebarContent}</aside>
-
-      {/* Mobile Drawer */}
-      {sidebarOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-slate-900/40"
-            onClick={() => setSidebarOpen(false)}
-          />
-          <aside className="relative z-50 w-64 max-w-[80vw]">{sidebarContent}</aside>
-        </div>
-      )}
-
-      {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(true)}
-              className="rounded-md border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 lg:hidden"
-              aria-label="Open navigation"
-            >
-              <Menu className="h-4 w-4" />
-            </button>
-            <span className="text-sm font-semibold text-slate-900">{pageTitle}</span>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <span className="hidden rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 sm:inline-flex">
-              SYNTHETIC DEMO DATA
-            </span>
-
-            <button
-              type="button"
-              onClick={refreshHealth}
-              title="Refresh API & MongoDB health status"
-              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-            >
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  health.loading
-                    ? 'bg-slate-400'
-                    : health.connected
-                      ? 'bg-emerald-500'
-                      : 'bg-red-500'
-                }`}
-              />
-              <span>
-                {health.loading
-                  ? 'Checking API...'
-                  : health.connected
-                    ? 'API & MongoDB Online'
-                    : 'API Disconnected'}
+    <SidebarProvider>
+      <div className="flex min-h-screen w-full bg-background">
+        <Sidebar collapsible="icon">
+          <SidebarHeader>
+            <Link to="/" className="flex items-center gap-2.5 px-2 py-2">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+                <ShieldCheck className="h-4 w-4" />
               </span>
-              <RefreshCw className="h-3 w-3 text-slate-400" />
-            </button>
-          </div>
-        </header>
+              <div className="min-w-0 group-data-[collapsible=icon]:hidden">
+                <div className="truncate text-sm font-semibold tracking-tight text-sidebar-accent-foreground">
+                  RecallPilot AI
+                </div>
+                <div className="truncate text-[11px] text-sidebar-foreground/70">
+                  Supply-Chain Risk Console
+                </div>
+              </div>
+            </Link>
+          </SidebarHeader>
 
-        <main className="flex-1 p-4 sm:p-6">
-          <div className="mx-auto max-w-7xl">
-            <Outlet />
-          </div>
-        </main>
+          <SidebarContent>
+            {NAV_GROUPS.map((group) => (
+              <SidebarGroup key={group.label}>
+                <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {group.items.map((item) => (
+                      <SidebarMenuItem key={item.url}>
+                        <SidebarMenuButton
+                          asChild
+                          isActive={isActive(item.url, item.end)}
+                          tooltip={item.title}
+                        >
+                          <Link to={item.url}>
+                            <item.icon className="h-4 w-4" />
+                            <span>{item.title}</span>
+                          </Link>
+                        </SidebarMenuButton>
+                        {item.badge && (
+                          <SidebarMenuBadge className="bg-sidebar-accent px-1.5 text-[10px] text-sidebar-foreground/80">
+                            {item.badge}
+                          </SidebarMenuBadge>
+                        )}
+                      </SidebarMenuItem>
+                    ))}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            ))}
+          </SidebarContent>
+
+          <SidebarFooter>
+            <div className="rounded-lg border border-sidebar-border bg-sidebar-accent/70 px-3 py-2.5 text-xs text-sidebar-accent-foreground group-data-[collapsible=icon]:hidden">
+              <div className="font-medium">
+                {health.connected ? 'Express + MongoDB Live' : 'Backend Status'}
+              </div>
+              <div className="mt-0.5 truncate font-mono text-[11px] text-sidebar-foreground/75">
+                {health.agentModel || 'Agent engine ready'}
+              </div>
+            </div>
+          </SidebarFooter>
+        </Sidebar>
+
+        <SidebarInset>
+          <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-background/95 px-4 backdrop-blur sm:px-6">
+            <SidebarTrigger />
+            <span className="truncate text-sm font-semibold text-foreground">{pageTitle}</span>
+
+            <form
+              onSubmit={handleGlobalSearch}
+              className="relative ml-2 hidden max-w-xs flex-1 md:block"
+            >
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={globalQuery}
+                onChange={(e) => setGlobalQuery(e.target.value)}
+                placeholder="Jump to batch or product..."
+                className="h-8 bg-card pl-9 text-xs"
+                aria-label="Global batch search"
+              />
+            </form>
+
+            <div className="ml-auto flex items-center gap-2.5">
+              <span className="hidden rounded-full border border-warning/40 bg-warning/10 px-2.5 py-0.5 text-[11px] font-medium text-warning-foreground sm:inline-flex">
+                SYNTHETIC DEMO DATA
+              </span>
+
+              <button
+                type="button"
+                onClick={refreshHealth}
+                title="Refresh Express API & MongoDB health status"
+                className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground shadow-xs transition-colors hover:bg-accent"
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    health.loading
+                      ? 'bg-muted-foreground'
+                      : health.connected
+                        ? 'bg-success'
+                        : 'bg-destructive'
+                  }`}
+                />
+                <span className="hidden sm:inline">
+                  {health.loading
+                    ? 'Checking API...'
+                    : health.connected
+                      ? 'API & MongoDB Online'
+                      : 'API Disconnected'}
+                </span>
+                <RefreshCw className="h-3 w-3 text-muted-foreground" />
+              </button>
+
+              <Avatar className="h-8 w-8">
+                <AvatarFallback className="bg-primary text-xs font-semibold text-primary-foreground">
+                  QA
+                </AvatarFallback>
+              </Avatar>
+            </div>
+          </header>
+
+          <main className="flex-1 p-4 md:p-6 lg:p-8">
+            <div className="mx-auto max-w-7xl">
+              <Outlet />
+            </div>
+          </main>
+        </SidebarInset>
       </div>
-    </div>
+    </SidebarProvider>
   );
 }

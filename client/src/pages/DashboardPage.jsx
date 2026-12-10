@@ -2,19 +2,46 @@ import { Link } from 'react-router-dom';
 import {
   AlertOctagon,
   ArrowRight,
+  Bot,
   Boxes,
   FileWarning,
   Package,
   ShieldAlert,
 } from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { Button } from '@/components/ui/button';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { StatusBadge } from '../components/common/StatusBadge.jsx';
-import { ErrorBanner, LoadingState, PageHeader } from '../components/common/UiStates.jsx';
+import {
+  EmptyState,
+  ErrorBanner,
+  LoadingState,
+  PageHeader,
+  Panel,
+  StatCard,
+} from '../components/common/UiStates.jsx';
 import { useApiQuery } from '../hooks/useApiQuery.js';
 import { formatDate, formatNumber } from '../services/formatters.js';
 import {
   fetchBatchById,
   fetchBatches,
   fetchIncidents,
+  fetchInvestigations,
   fetchProducts,
 } from '../services/recallService.js';
 
@@ -25,16 +52,17 @@ export function DashboardPage() {
     error,
     refetch,
   } = useApiQuery(async () => {
-    const [products, batches, incidents] = await Promise.all([
+    const [products, batches, incidents, investigations] = await Promise.all([
       fetchProducts(),
       fetchBatches(),
       fetchIncidents(),
+      fetchInvestigations().catch(() => []),
     ]);
 
     const demoBatchExists = batches.some((b) => b.batchId === 'HNY-2026-104');
     const demoBatch = demoBatchExists ? await fetchBatchById('HNY-2026-104') : null;
 
-    return { products, batches, incidents, demoBatch };
+    return { products, batches, incidents, investigations, demoBatch };
   }, []);
 
   if (loading) {
@@ -45,40 +73,45 @@ export function DashboardPage() {
     return <ErrorBanner message={error} onRetry={refetch} />;
   }
 
-  const { products, batches, incidents, demoBatch } = summary;
+  const { products, batches, incidents, investigations, demoBatch } = summary;
   const openIncidents = incidents.filter((i) => i.status !== 'CLOSED' && i.status !== 'RESOLVED');
   const flaggedBatches = batches.filter((b) => (b.flaggedDocumentCount || 0) > 0);
   const underInvestigationCount = batches.filter((b) =>
     ['UNDER_INVESTIGATION', 'QUARANTINED', 'HOLD', 'RECALLED'].includes(b.currentStatus)
   ).length;
 
+  const severityCounts = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map((level) => ({
+    severity: level,
+    count: incidents.filter((inc) => inc.severity === level).length,
+  }));
+
   const kpis = [
     {
       label: 'Registered Products',
-      value: products.length,
-      note: 'Synthetic product catalog',
-      icon: Package,
+      value: String(products.length),
+      hint: 'Synthetic product catalog in MongoDB',
+      icon: <Package className="h-4 w-4" />,
       to: '/products',
     },
     {
       label: 'Tracked Batches',
-      value: batches.length,
-      note: `${underInvestigationCount} held or under investigation`,
-      icon: Boxes,
+      value: String(batches.length),
+      hint: `${underInvestigationCount} held or under investigation`,
+      icon: <Boxes className="h-4 w-4" />,
       to: '/batches',
     },
     {
       label: 'Active Safety Incidents',
-      value: openIncidents.length,
-      note: `${incidents.filter((i) => i.severity === 'CRITICAL').length} critical severity`,
-      icon: AlertOctagon,
+      value: String(openIncidents.length),
+      hint: `${incidents.filter((i) => i.severity === 'CRITICAL').length} critical severity`,
+      icon: <AlertOctagon className="h-4 w-4" />,
       to: '/incidents',
     },
     {
       label: 'Document Discrepancies',
-      value: batches.reduce((acc, b) => acc + (b.flaggedDocumentCount || 0), 0),
-      note: `Across ${flaggedBatches.length} batch(es)`,
-      icon: FileWarning,
+      value: String(batches.reduce((acc, b) => acc + (b.flaggedDocumentCount || 0), 0)),
+      hint: `Across ${flaggedBatches.length} batch(es)`,
+      icon: <FileWarning className="h-4 w-4" />,
       to: demoBatch ? `/batches/${demoBatch.batchId}` : '/batches',
     },
   ];
@@ -86,53 +119,51 @@ export function DashboardPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Supply-Chain Recall Operations Dashboard"
-        subtitle="Real-time view of synthetic product catalogs, batch movements, compliance documents, and safety incidents stored in MongoDB."
+        title="Overview Dashboard"
+        description="Real-time view of synthetic product catalogs, batch movements, compliance documents, and safety incidents stored in MongoDB."
+        actions={
+          <Button asChild size="sm">
+            <Link to="/investigation">
+              <Bot className="h-4 w-4" />
+              Open AI Investigation
+            </Link>
+          </Button>
+        }
       />
 
-      {/* KPI Grid */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {kpis.map((kpi) => {
-          const Icon = kpi.icon;
-          return (
-            <Link
-              key={kpi.label}
-              to={kpi.to}
-              className="rounded-lg border border-slate-200 bg-white p-4 transition-colors hover:border-slate-300"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-slate-500">{kpi.label}</span>
-                <Icon className="h-4 w-4 text-slate-400" />
-              </div>
-              <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-                {kpi.value}
-              </div>
-              <div className="mt-1 text-xs text-slate-500">{kpi.note}</div>
-            </Link>
-          );
-        })}
+        {kpis.map((kpi) => (
+          <Link key={kpi.label} to={kpi.to} className="block rounded-xl focus:outline-none">
+            <StatCard
+              label={kpi.label}
+              value={kpi.value}
+              hint={kpi.hint}
+              icon={kpi.icon}
+              className="h-full hover:border-primary/40"
+            />
+          </Link>
+        ))}
       </div>
 
-      {/* Demonstration Batch Highlight */}
       {demoBatch && (
-        <div className="rounded-lg border border-amber-200 bg-white p-5">
+        <div className="rounded-xl border border-warning/40 bg-card p-5 shadow-card">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-amber-200 bg-amber-50 text-amber-700">
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-warning/40 bg-warning/10 text-warning-foreground">
                 <ShieldAlert className="h-5 w-5" />
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-amber-800">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-warning-foreground">
                     Active Demonstration Scenario
                   </span>
                   <StatusBadge value={demoBatch.currentStatus} />
                 </div>
-                <h2 className="mt-1 text-base font-semibold text-slate-900">
+                <h2 className="mt-1 text-base font-semibold text-foreground">
                   Batch {demoBatch.batchId} — {demoBatch.product?.productName} (
                   {demoBatch.product?.manufacturerName})
                 </h2>
-                <p className="mt-1 text-sm text-slate-600">
+                <p className="mt-1 text-sm text-muted-foreground">
                   {demoBatch.incidents?.[0]?.incidentType || 'Potential contamination'} •{' '}
                   {formatNumber(demoBatch.productionQuantity)} {demoBatch.unit} manufactured{' '}
                   {formatDate(demoBatch.manufacturingDate)} • {demoBatch.events?.length || 0}{' '}
@@ -151,36 +182,114 @@ export function DashboardPage() {
                 </p>
               </div>
             </div>
-            <Link
-              to={`/batches/${demoBatch.batchId}`}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800"
-            >
-              Inspect Full Batch Trace
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <Button asChild variant="outline" size="sm">
+                <Link to={`/batches/${demoBatch.batchId}`}>
+                  Inspect Batch Trace
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </Button>
+              <Button asChild size="sm">
+                <Link
+                  to={
+                    demoBatch.incidents?.[0]?.incidentId
+                      ? `/investigation?incidentId=${encodeURIComponent(demoBatch.incidents[0].incidentId)}`
+                      : `/investigation?batchId=${encodeURIComponent(demoBatch.batchId)}`
+                  }
+                >
+                  Investigate
+                </Link>
+              </Button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Two-Column Overview */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <Panel
+          title="Incidents by Severity"
+          description="Live breakdown computed from MongoDB incident records"
+          className="lg:col-span-2"
+        >
+          {incidents.length === 0 ? (
+            <EmptyState title="No incidents recorded yet" />
+          ) : (
+            <div className="h-64 w-full min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={severityCounts}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="severity" stroke="var(--muted-foreground)" fontSize={12} />
+                  <YAxis allowDecimals={false} stroke="var(--muted-foreground)" fontSize={12} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: 'var(--card)',
+                      borderColor: 'var(--border)',
+                      borderRadius: '0.5rem',
+                      fontSize: '12px',
+                    }}
+                  />
+                  <Bar dataKey="count" fill="var(--primary)" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </Panel>
+
+        <Panel
+          title="Recent AI Investigations"
+          action={
+            <Link to="/investigation" className="text-xs font-medium text-primary hover:underline">
+              Open workspace
+            </Link>
+          }
+        >
+          {investigations.length === 0 ? (
+            <EmptyState
+              title="No persisted investigations yet"
+              hint="Start an autonomous AI investigation on batch HNY-2026-104."
+            />
+          ) : (
+            <ul className="space-y-2.5">
+              {investigations.slice(0, 4).map((inv) => (
+                <li key={inv.investigationId}>
+                  <Link
+                    to={`/investigation/${encodeURIComponent(inv.investigationId)}`}
+                    className="block rounded-lg border border-border bg-muted/30 p-3 transition-colors hover:border-primary/40 hover:bg-muted/50"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-semibold text-foreground">
+                        {inv.investigationId}
+                      </span>
+                      <StatusBadge value={inv.agentStatus} />
+                    </div>
+                    <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
+                      <span className="font-mono">{inv.batchId}</span>
+                      <span>{inv.toolCalls?.length || 0} tool calls</span>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      </div>
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Recent Incidents */}
-        <section className="rounded-lg border border-slate-200 bg-white">
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-            <h2 className="text-sm font-semibold text-slate-900">Recent Incidents</h2>
-            <Link
-              to="/incidents"
-              className="text-xs font-medium text-slate-600 hover:text-slate-900"
-            >
+        <Panel
+          title="Recent Safety Incidents"
+          action={
+            <Link to="/incidents" className="text-xs font-medium text-primary hover:underline">
               View all
             </Link>
-          </div>
-          <div className="divide-y divide-slate-200">
+          }
+          bodyClassName="p-0"
+        >
+          <div className="divide-y divide-border">
             {incidents.slice(0, 5).map((inc) => (
-              <div key={inc.incidentId} className="px-4 py-3">
+              <div key={inc.incidentId} className="px-5 py-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-semibold text-slate-800">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-foreground">
                       {inc.incidentId}
                     </span>
                     <StatusBadge value={inc.severity} />
@@ -188,70 +297,68 @@ export function DashboardPage() {
                   </div>
                   <Link
                     to={`/batches/${inc.batchId}`}
-                    className="font-mono text-xs font-medium text-indigo-700 hover:underline"
+                    className="font-mono text-xs font-medium text-primary hover:underline"
                   >
                     {inc.batchId}
                   </Link>
                 </div>
-                <p className="mt-1 text-sm font-medium text-slate-900">{inc.incidentType}</p>
-                <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">{inc.description}</p>
+                <p className="mt-1.5 text-sm font-medium text-foreground">{inc.incidentType}</p>
+                <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                  {inc.description}
+                </p>
               </div>
             ))}
           </div>
-        </section>
+        </Panel>
 
-        {/* Monitored Batches */}
-        <section className="rounded-lg border border-slate-200 bg-white">
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-            <h2 className="text-sm font-semibold text-slate-900">Monitored Batches</h2>
-            <Link
-              to="/batches"
-              className="text-xs font-medium text-slate-600 hover:text-slate-900"
-            >
+        <Panel
+          title="Monitored Batches"
+          action={
+            <Link to="/batches" className="text-xs font-medium text-primary hover:underline">
               View all
             </Link>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-slate-500">
-                <tr>
-                  <th className="px-4 py-2.5 font-medium">Batch</th>
-                  <th className="px-4 py-2.5 font-medium">Product</th>
-                  <th className="px-4 py-2.5 font-medium">Status</th>
-                  <th className="px-4 py-2.5 font-medium text-right">Events</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {batches.slice(0, 6).map((batch) => (
-                  <tr key={batch.batchId} className="hover:bg-slate-50">
-                    <td className="px-4 py-2.5 font-mono font-medium">
-                      <Link
-                        to={`/batches/${batch.batchId}`}
-                        className="text-indigo-700 hover:underline"
-                      >
-                        {batch.batchId}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-2.5 text-slate-700">
-                      <div className="font-medium text-slate-900">
-                        {batch.product?.productName || batch.productId}
-                      </div>
-                      <div className="text-[11px] text-slate-500">
-                        {batch.product?.manufacturerName}
-                      </div>
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <StatusBadge value={batch.currentStatus} />
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono text-slate-600">
-                      {batch.eventCount}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+          }
+          bodyClassName="p-0"
+        >
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead className="px-4 py-2.5 text-xs">Batch</TableHead>
+                <TableHead className="px-4 py-2.5 text-xs">Product</TableHead>
+                <TableHead className="px-4 py-2.5 text-xs">Status</TableHead>
+                <TableHead className="px-4 py-2.5 text-right text-xs">Events</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {batches.slice(0, 6).map((batch) => (
+                <TableRow key={batch.batchId}>
+                  <TableCell className="px-4 py-2.5 font-mono text-xs font-medium">
+                    <Link
+                      to={`/batches/${batch.batchId}`}
+                      className="text-primary hover:underline"
+                    >
+                      {batch.batchId}
+                    </Link>
+                  </TableCell>
+                  <TableCell className="px-4 py-2.5 text-xs">
+                    <div className="font-medium text-foreground">
+                      {batch.product?.productName || batch.productId}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {batch.product?.manufacturerName}
+                    </div>
+                  </TableCell>
+                  <TableCell className="px-4 py-2.5">
+                    <StatusBadge value={batch.currentStatus} />
+                  </TableCell>
+                  <TableCell className="px-4 py-2.5 text-right font-mono text-xs text-muted-foreground">
+                    {batch.eventCount}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Panel>
       </div>
     </div>
   );

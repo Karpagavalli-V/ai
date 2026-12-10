@@ -1,6 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Search } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { StatusBadge } from '../components/common/StatusBadge.jsx';
 import {
   EmptyState,
@@ -25,10 +42,20 @@ const STATUS_OPTIONS = [
 
 export function BatchesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialProductFilter = searchParams.get('productId') || '';
+  const initialQuery = searchParams.get('search') || searchParams.get('productId') || '';
 
-  const [search, setSearch] = useState(initialProductFilter);
+  const [search, setSearch] = useState(initialQuery);
   const [status, setStatus] = useState('ALL');
+  const skipNextParamSyncRef = useRef(false);
+
+  useEffect(() => {
+    if (skipNextParamSyncRef.current) {
+      skipNextParamSyncRef.current = false;
+      return;
+    }
+    const paramQuery = searchParams.get('search') || searchParams.get('productId') || '';
+    setSearch(paramQuery);
+  }, [searchParams]);
 
   const {
     data: batches,
@@ -44,10 +71,11 @@ export function BatchesPage() {
     [search, status]
   );
 
-  function handleClearProductParam(value) {
+  function handleSearchChange(value) {
     setSearch(value);
-    if (searchParams.has('productId')) {
-      setSearchParams({});
+    if (searchParams.has('productId') || searchParams.has('search')) {
+      skipNextParamSyncRef.current = true;
+      setSearchParams({}, { replace: true });
     }
   }
 
@@ -55,35 +83,36 @@ export function BatchesPage() {
     <div>
       <PageHeader
         title="Production Batches"
-        subtitle="Trace production lots, compliance status, supply-chain event counts, and flagged document discrepancies."
+        description="Trace production lots, compliance status, supply-chain event counts, and flagged document discrepancies."
       />
 
-      {/* Filter Bar */}
-      <div className="mb-4 flex flex-col gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mb-4 flex flex-col gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1 sm:max-w-sm">
-          <Search className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-400" />
-          <input
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
             type="text"
             placeholder="Search batch ID, product name, or manufacturer..."
             value={search}
-            onChange={(e) => handleClearProductParam(e.target.value)}
-            className="w-full rounded-md border border-slate-300 py-1.5 pr-3 pl-9 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
+            onChange={(e) => handleSearchChange(e.target.value)}
+            className="pl-9"
+            aria-label="Search batches"
           />
         </div>
 
-        <div className="flex items-center gap-2">
-          <label className="text-xs font-medium text-slate-600">Status:</label>
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-slate-900 focus:outline-none"
-          >
-            {STATUS_OPTIONS.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt === 'ALL' ? 'All Statuses' : opt.replace(/_/g, ' ')}
-              </option>
-            ))}
-          </select>
+        <div className="flex items-center gap-2.5">
+          <span className="text-xs font-medium text-muted-foreground">Status:</span>
+          <Select value={status} onValueChange={setStatus}>
+            <SelectTrigger className="w-52 bg-background" aria-label="Status filter">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {STATUS_OPTIONS.map((opt) => (
+                <SelectItem key={opt} value={opt}>
+                  {opt === 'ALL' ? 'All Statuses' : opt.replace(/_/g, ' ')}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
@@ -93,89 +122,100 @@ export function BatchesPage() {
       {!loading && !error && (!batches || batches.length === 0) && (
         <EmptyState
           title="No batches found"
-          description="Try resetting your status filter or search query."
+          hint="Try resetting your status filter or search query."
         />
       )}
 
       {!loading && !error && batches && batches.length > 0 && (
-        <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">Batch ID</th>
-                  <th className="px-4 py-3">Product & Manufacturer</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Mfg / Expiry</th>
-                  <th className="px-4 py-3 text-right">Quantity</th>
-                  <th className="px-4 py-3">Trace Signals</th>
-                  <th className="px-4 py-3 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {batches.map((batch) => (
-                  <tr key={batch.batchId} className="hover:bg-slate-50">
-                    <td className="px-4 py-3 font-mono text-xs font-semibold">
-                      <Link
-                        to={`/batches/${batch.batchId}`}
-                        className="text-indigo-700 hover:underline"
-                      >
-                        {batch.batchId}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-medium text-slate-900">
-                        {batch.product?.productName || batch.productId}
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        {batch.product?.manufacturerName} ({batch.productId})
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge value={batch.currentStatus} />
-                    </td>
-                    <td className="px-4 py-3 text-xs text-slate-600">
-                      <div>Mfg: {formatDate(batch.manufacturingDate)}</div>
-                      <div>Exp: {formatDate(batch.expiryDate)}</div>
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono text-xs text-slate-700">
-                      {formatNumber(batch.productionQuantity)} {batch.unit}
-                    </td>
-                    <td className="px-4 py-3 text-xs">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-700">
-                          {batch.eventCount} events
+        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Batch ID
+                </TableHead>
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Product & Manufacturer
+                </TableHead>
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Status
+                </TableHead>
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Mfg / Expiry
+                </TableHead>
+                <TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
+                  Quantity
+                </TableHead>
+                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Trace Signals
+                </TableHead>
+                <TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
+                  Action
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {batches.map((batch) => (
+                <TableRow key={batch.batchId}>
+                  <TableCell className="px-4 py-3 font-mono text-xs font-semibold">
+                    <Link
+                      to={`/batches/${batch.batchId}`}
+                      className="text-primary hover:underline"
+                    >
+                      {batch.batchId}
+                    </Link>
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    <div className="font-medium text-foreground">
+                      {batch.product?.productName || batch.productId}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {batch.product?.manufacturerName} ({batch.productId})
+                    </div>
+                  </TableCell>
+                  <TableCell className="px-4 py-3">
+                    <StatusBadge value={batch.currentStatus} />
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-xs text-muted-foreground">
+                    <div>Mfg: {formatDate(batch.manufacturingDate)}</div>
+                    <div>Exp: {formatDate(batch.expiryDate)}</div>
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-right font-mono text-xs text-foreground">
+                    {formatNumber(batch.productionQuantity)} {batch.unit}
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-md bg-muted px-2 py-0.5 text-muted-foreground">
+                        {batch.eventCount} events
+                      </span>
+                      <span className="rounded-md bg-muted px-2 py-0.5 text-muted-foreground">
+                        {batch.documentCount} docs
+                      </span>
+                      {batch.flaggedDocumentCount > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-warning/40 bg-warning/10 px-2 py-0.5 font-medium text-warning-foreground">
+                          <AlertTriangle className="h-3 w-3" />
+                          {batch.flaggedDocumentCount} flagged
                         </span>
-                        <span className="rounded bg-slate-100 px-2 py-0.5 text-slate-700">
-                          {batch.documentCount} docs
+                      )}
+                      {batch.incidentCount > 0 && (
+                        <span className="rounded-md border border-destructive/30 bg-destructive/10 px-2 py-0.5 font-medium text-destructive">
+                          {batch.incidentCount} incident{batch.incidentCount > 1 ? 's' : ''}
                         </span>
-                        {batch.flaggedDocumentCount > 0 && (
-                          <span className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 font-medium text-amber-800">
-                            <AlertTriangle className="h-3 w-3" />
-                            {batch.flaggedDocumentCount} flagged
-                          </span>
-                        )}
-                        {batch.incidentCount > 0 && (
-                          <span className="rounded border border-red-200 bg-red-50 px-2 py-0.5 font-medium text-red-700">
-                            {batch.incidentCount} incident{batch.incidentCount > 1 ? 's' : ''}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <Link
-                        to={`/batches/${batch.batchId}`}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                      >
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell className="px-4 py-3 text-right">
+                    <Button asChild variant="outline" size="sm">
+                      <Link to={`/batches/${batch.batchId}`}>
                         Inspect
-                        <ArrowRight className="h-3 w-3" />
+                        <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </div>
       )}
     </div>
