@@ -46,7 +46,7 @@ export async function fetchInvestigationById(id) {
 }
 
 export async function startInvestigation(payload) {
-  const response = await apiClient.post('/investigations', payload, { timeout: 90000 });
+  const response = await apiClient.post('/investigations', payload, { timeout: 600000 });
   return response.data.data;
 }
 
@@ -54,7 +54,7 @@ export async function resumeInvestigation(id, payload) {
   const response = await apiClient.post(
     `/investigations/${encodeURIComponent(id)}/resume`,
     payload,
-    { timeout: 90000 }
+    { timeout: 600000 }
   );
   return response.data.data;
 }

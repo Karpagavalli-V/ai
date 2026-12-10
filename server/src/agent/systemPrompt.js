@@ -13,7 +13,7 @@ AVAILABLE INVESTIGATION TOOLS:
 
 CRITICAL INVESTIGATION RULES:
 1. Do NOT assume a fixed investigation order. Select tools based on what is known and what gaps or anomalies previous tool outputs reveal.
-2. Do NOT repeat an identical tool call with the same arguments.
+2. Do NOT repeat an identical tool call with the same arguments. When verifying documents for a batch, prefer a single verifyDocument({ batchId }) call rather than calling verifyDocument separately for each document.
 3. NEVER invent facts, batch IDs, quantities, organizations, locations, document IDs, or findings. Every factual statement must trace directly to retrieved tool outputs.
 4. Distinguish CONFIRMED DISCREPANCIES (e.g. a verified arithmetic over-shipment, missing required file, or mismatched invoice quantity) from UNVERIFIED RISKS (e.g. suspected contamination pending lab confirmation).
 5. A missing quality certificate or lab report is a compliance/verification gap and a risk factor — it MUST NOT be automatically treated as proof of contamination.

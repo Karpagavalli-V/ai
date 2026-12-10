@@ -117,17 +117,97 @@ async function persistInvestigationSafe(
   }
 }
 
-async function callModelTurn({ client, model, memory, toolRegistry }) {
+async function invokeResponsesApi(client, params, streamEnabled, turnTimeoutMs = 240000) {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error(`OpenAI/OpenRouter turn timed out after ${turnTimeoutMs}ms`)),
+    turnTimeoutMs
+  );
+
+  try {
+    const result = await client.responses.create(
+      {
+        ...params,
+        ...(streamEnabled ? { stream: true } : {}),
+      },
+      { signal: controller.signal }
+    );
+
+    if (result && typeof result[Symbol.asyncIterator] === 'function') {
+      let finalResponse = null;
+      let streamedText = '';
+      const streamedItems = [];
+
+      for await (const ev of result) {
+        if (controller.signal.aborted) {
+          throw new Error(`OpenAI/OpenRouter turn timed out after ${turnTimeoutMs}ms`);
+        }
+        if (ev?.type === 'response.output_text.delta' && ev.delta) {
+          streamedText += ev.delta;
+        } else if (ev?.type === 'response.output_item.done' && ev.item) {
+          streamedItems.push(ev.item);
+        } else if (
+          (ev?.type === 'response.completed' || ev?.type === 'response.incomplete') &&
+          ev.response
+        ) {
+          finalResponse = ev.response;
+        } else if (ev?.type === 'response.failed' && ev.response?.error) {
+          throw new Error(ev.response.error.message || 'Responses API stream failed');
+        } else if (ev?.type === 'error') {
+          throw new Error(ev.message || 'Responses API stream error');
+        }
+      }
+
+      if (controller.signal.aborted) {
+        throw new Error(`OpenAI/OpenRouter turn timed out after ${turnTimeoutMs}ms`);
+      }
+
+      if (finalResponse) {
+        return {
+          ...finalResponse,
+          output: Array.isArray(finalResponse.output) ? finalResponse.output : streamedItems,
+          output_text: finalResponse.output_text || streamedText,
+        };
+      }
+
+      return {
+        output: streamedItems,
+        output_text: streamedText,
+      };
+    }
+
+    return result;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function buildResponsesInput(memory, model) {
+  const items = memory.getResponseInput();
+  if (isReasoningGPTModel(model)) {
+    return items;
+  }
+  // Keep non-GPT-6 OpenRouter inputs compact by omitting bulky prior reasoning trace items
+  return items.filter((item) => item?.type !== 'reasoning');
+}
+
+async function callModelTurn({ client, model, memory, toolRegistry, streamResponses = false }) {
   const reasoningModel = isReasoningGPTModel(model);
 
   if (usesResponsesApi(client)) {
-    const response = await client.responses.create({
-      model,
-      input: memory.getResponseInput(),
-      tools: toolRegistry.getResponsesTools(),
-      tool_choice: 'auto',
-      ...(reasoningModel ? { reasoning: { effort: 'medium' } } : { temperature: 0.1 }),
-    });
+    const response = await invokeResponsesApi(
+      client,
+      {
+        model,
+        input: buildResponsesInput(memory, model),
+        tools: toolRegistry.getResponsesTools(),
+        tool_choice: 'auto',
+        ...(reasoningModel
+          ? { reasoning: { effort: 'medium' } }
+          : { reasoning: { effort: 'low' }, temperature: 0.1 }),
+      },
+      streamResponses
+    );
 
     const outputItems = Array.isArray(response?.output) ? response.output : [];
     memory.appendResponseOutput(outputItems);
@@ -184,19 +264,32 @@ async function callModelTurn({ client, model, memory, toolRegistry }) {
   };
 }
 
-async function requestStructuredSynthesis({ client, model, memory, batchId, incidentId }) {
+async function requestStructuredSynthesis({
+  client,
+  model,
+  memory,
+  batchId,
+  incidentId,
+  streamResponses = false,
+}) {
   const reasoningModel = isReasoningGPTModel(model);
   const synthesisPrompt = `Produce the final investigation report as a single valid JSON object for batchId '${batchId}' (incidentId: ${
     incidentId ? `'${incidentId}'` : 'null'
   }) strictly following the required 16-field JSON schema. Cite only observed tool outputs and evidenceReferences.`;
 
   if (usesResponsesApi(client)) {
-    const response = await client.responses.create({
-      model,
-      input: [...memory.getResponseInput(), { role: 'user', content: synthesisPrompt }],
-      text: { format: { type: 'json_object' } },
-      ...(reasoningModel ? { reasoning: { effort: 'low' } } : { temperature: 0.1 }),
-    });
+    const response = await invokeResponsesApi(
+      client,
+      {
+        model,
+        input: [...buildResponsesInput(memory, model), { role: 'user', content: synthesisPrompt }],
+        text: { format: { type: 'json_object' } },
+        ...(reasoningModel
+          ? { reasoning: { effort: 'low' } }
+          : { reasoning: { effort: 'low' }, temperature: 0.1 }),
+      },
+      streamResponses
+    );
     return response?.output_text || '';
   }
 
@@ -226,6 +319,7 @@ async function executeAgentLoop({
   toolRegistry,
   incidentId,
   batchId,
+  streamResponses = false,
 }) {
   const useResponses = usesResponsesApi(client);
   let finalReport = null;
@@ -258,13 +352,23 @@ async function executeAgentLoop({
       }
 
       const iteration = executionState.incrementIteration();
+      const turnStartedMs = Date.now();
+      console.log(
+        `[agent] ${executionState.investigationId} iteration ${iteration}/${executionState.maxIterations} (${executionState.model})`
+      );
 
       const turn = await callModelTurn({
         client,
         model: executionState.model,
         memory,
         toolRegistry,
+        streamResponses,
       });
+      console.log(
+        `[agent] ${executionState.investigationId} iteration ${iteration} responded in ${
+          Date.now() - turnStartedMs
+        }ms (toolCalls: ${turn.toolCalls.length})`
+      );
 
       if (turn.toolCalls.length > 0) {
         for (const tc of turn.toolCalls) {
@@ -351,6 +455,7 @@ async function executeAgentLoop({
           memory,
           batchId,
           incidentId,
+          streamResponses,
         });
         parsed = parseAndGroundReport({
           rawText: synthesisRaw,
@@ -518,6 +623,7 @@ export async function runInvestigation({
     isSynthetic: true,
   });
 
+  const isLiveSdkClient = !openaiClient;
   let client = openaiClient;
   if (!client) {
     try {
@@ -547,6 +653,7 @@ export async function runInvestigation({
     toolRegistry,
     incidentId: investigationDoc.incidentId,
     batchId: context.batchId,
+    streamResponses: isLiveSdkClient,
   });
 
   try {
@@ -632,6 +739,7 @@ export async function resumeInvestigation({
     })
   );
 
+  const isLiveSdkClient = !openaiClient;
   let client = openaiClient;
   if (!client) {
     try {
@@ -663,6 +771,7 @@ export async function resumeInvestigation({
     toolRegistry,
     incidentId: investigationDoc.incidentId,
     batchId: investigationDoc.batchId,
+    streamResponses: isLiveSdkClient,
   });
 
   try {

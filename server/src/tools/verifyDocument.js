@@ -10,7 +10,7 @@ import { buildToolResult } from './toolHelpers.js';
 export const verifyDocumentTool = {
   name: 'verifyDocument',
   description:
-    'Verify a specific document by documentId (or verify a documentType on a batchId) by checking file availability, verificationStatus, extracted metrics, and cross-references with supply-chain events.',
+    'Verify documents by batchId (verifies all documents of a batch in one call) or by specific documentId, checking file availability, verificationStatus, extracted metrics, and cross-references with supply-chain events.',
   inputSchema: z
     .object({
       documentId: z.string().trim().min(2).max(64).optional(),

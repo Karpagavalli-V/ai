@@ -31,7 +31,7 @@ const envSchema = z.object({
   OPENAI_MODEL: z.string().trim().optional().default('gpt-6.2-astra'),
   OPENAI_BASE_URL: z.string().trim().optional().default(''),
   AGENT_MAX_ITERATIONS: z.coerce.number().int().min(1).max(20).default(8),
-  AGENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300000).default(60000),
+  AGENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600000).default(480000),
 });
 
 let cachedEnv = null;

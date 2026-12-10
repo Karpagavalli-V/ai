@@ -15,6 +15,8 @@ async function startServer() {
       `[server] RecallPilot AI API listening on http://localhost:${env.PORT} (${env.NODE_ENV})`
     );
   });
+  serverInstance.requestTimeout = 600000;
+  serverInstance.headersTimeout = 600000;
 }
 
 async function shutdown(signal) {

@@ -21,7 +21,7 @@ export function getOpenAIConfig() {
     apiKeyConfigured: Boolean(env.OPENAI_API_KEY),
     model: env.OPENAI_MODEL || DEFAULT_GPT_MODEL,
     maxIterations: env.AGENT_MAX_ITERATIONS || 8,
-    timeoutMs: env.AGENT_TIMEOUT_MS || 60000,
+    timeoutMs: env.AGENT_TIMEOUT_MS || 480000,
   };
 }
 
@@ -40,7 +40,7 @@ export function createOpenAIClient({ apiKey, timeoutMs } = {}) {
   return new OpenAI({
     apiKey: resolvedKey,
     ...(env.OPENAI_BASE_URL ? { baseURL: env.OPENAI_BASE_URL } : {}),
-    timeout: timeoutMs || env.AGENT_TIMEOUT_MS || 60000,
+    timeout: timeoutMs || env.AGENT_TIMEOUT_MS || 480000,
     maxRetries: 1,
   });
 }
