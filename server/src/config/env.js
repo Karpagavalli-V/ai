@@ -41,7 +41,12 @@ export function getEnv({ forceReload = false } = {}) {
     return cachedEnv;
   }
 
-  const parsed = envSchema.safeParse(process.env);
+  const envInput = {
+    ...process.env,
+    MONGODB_URI: process.env.MONGODB_URI || process.env.MONGODB_URL || '',
+  };
+
+  const parsed = envSchema.safeParse(envInput);
   if (!parsed.success) {
     const details = parsed.error.issues
       .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
