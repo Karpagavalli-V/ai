@@ -34,3 +34,27 @@ export async function createIncident(payload) {
   const response = await apiClient.post('/incidents', payload);
   return response.data.data;
 }
+
+export async function fetchInvestigations(params = {}) {
+  const response = await apiClient.get('/investigations', { params });
+  return response.data.data || [];
+}
+
+export async function fetchInvestigationById(id) {
+  const response = await apiClient.get(`/investigations/${encodeURIComponent(id)}`);
+  return response.data.data;
+}
+
+export async function startInvestigation(payload) {
+  const response = await apiClient.post('/investigations', payload, { timeout: 90000 });
+  return response.data.data;
+}
+
+export async function resumeInvestigation(id, payload) {
+  const response = await apiClient.post(
+    `/investigations/${encodeURIComponent(id)}/resume`,
+    payload,
+    { timeout: 90000 }
+  );
+  return response.data.data;
+}

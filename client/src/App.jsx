@@ -7,7 +7,7 @@ import { BatchDetailPage } from './pages/BatchDetailPage.jsx';
 import { BatchesPage } from './pages/BatchesPage.jsx';
 import { DashboardPage } from './pages/DashboardPage.jsx';
 import { IncidentsPage } from './pages/IncidentsPage.jsx';
-import { InvestigationPlaceholderPage } from './pages/InvestigationPlaceholderPage.jsx';
+import { InvestigationPage } from './pages/InvestigationPage.jsx';
 import { ProductsPage } from './pages/ProductsPage.jsx';
 
 export default function App() {
@@ -21,7 +21,8 @@ export default function App() {
             <Route path="/batches" element={<BatchesPage />} />
             <Route path="/batches/:batchId" element={<BatchDetailPage />} />
             <Route path="/incidents" element={<IncidentsPage />} />
-            <Route path="/investigation" element={<InvestigationPlaceholderPage />} />
+            <Route path="/investigation" element={<InvestigationPage />} />
+            <Route path="/investigation/:id" element={<InvestigationPage />} />
             <Route path="/approvals" element={<ApprovalCenterPlaceholderPage />} />
             <Route path="/audit-logs" element={<AuditLogsPlaceholderPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

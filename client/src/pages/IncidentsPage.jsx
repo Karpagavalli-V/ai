@@ -145,12 +145,20 @@ export function IncidentsPage() {
 
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs text-slate-500">
                 <span>Reported by: {incident.reportedBy}</span>
-                <Link
-                  to={`/batches/${incident.batchId}`}
-                  className="font-medium text-slate-800 hover:text-indigo-700"
-                >
-                  Inspect Supply-Chain & Documents →
-                </Link>
+                <div className="flex items-center gap-4">
+                  <Link
+                    to={`/batches/${incident.batchId}`}
+                    className="font-medium text-slate-700 hover:text-slate-900"
+                  >
+                    Inspect Batch Trace →
+                  </Link>
+                  <Link
+                    to={`/investigation?incidentId=${encodeURIComponent(incident.incidentId)}`}
+                    className="font-medium text-indigo-700 hover:underline"
+                  >
+                    Investigate with AI →
+                  </Link>
+                </div>
               </div>
             </div>
           ))}

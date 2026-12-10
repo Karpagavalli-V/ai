@@ -22,12 +22,12 @@ const NAV_SECTIONS = [
       { to: '/products', label: 'Products', icon: Package },
       { to: '/batches', label: 'Batches', icon: Boxes },
       { to: '/incidents', label: 'Incidents', icon: AlertOctagon },
+      { to: '/investigation', label: 'Investigation', icon: FileSearch },
     ],
   },
   {
-    label: 'Autonomous Workflow (Phase 2–4)',
+    label: 'Governance (Phase 3–4)',
     items: [
-      { to: '/investigation', label: 'Investigation', icon: FileSearch, badge: 'Soon' },
       { to: '/approvals', label: 'Approval Center', icon: CheckSquare, badge: 'Soon' },
       { to: '/audit-logs', label: 'Audit Logs', icon: ScrollText, badge: 'Soon' },
     ],
@@ -50,7 +50,11 @@ export function AppShell() {
 
   const pageTitle =
     ROUTE_TITLES[location.pathname] ||
-    (location.pathname.startsWith('/batches/') ? 'Batch Traceability Detail' : 'RecallPilot AI');
+    (location.pathname.startsWith('/batches/')
+      ? 'Batch Traceability Detail'
+      : location.pathname.startsWith('/investigation/')
+        ? 'Autonomous Investigation Detail'
+        : 'RecallPilot AI');
 
   const sidebarContent = (
     <div className="flex h-full flex-col border-r border-slate-200 bg-white">
@@ -119,9 +123,9 @@ export function AppShell() {
 
       <div className="border-t border-slate-200 p-3">
         <div className="rounded-md border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-600">
-          <div className="font-medium text-slate-800">Phase 1: Foundation</div>
+          <div className="font-medium text-slate-800">Phase 2: Autonomous Agent</div>
           <div className="mt-0.5 text-[11px] text-slate-500">
-            MongoDB + REST API active. Agent & OCR scheduled for Phase 2+.
+            OpenAI tool-calling engine active. Approvals & Audit Logs next.
           </div>
         </div>
       </div>
