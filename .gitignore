@@ -19,6 +19,7 @@ build/
 logs/
 *.log
 npm-debug.log*
+server/tests/.tmp-mongo-test-db/
 
 # Uploaded or private documents
 uploads/

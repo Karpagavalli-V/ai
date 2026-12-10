@@ -1,0 +1,567 @@
+import { getOpenAIConfig, createOpenAIClient, sanitizeOpenAIError } from '../config/openai.js';
+import { AppError } from '../middleware/errorHandler.js';
+import { Batch, Incident, Investigation } from '../models/index.js';
+import { AgentMemory } from './agentMemory.js';
+import { ExecutionState } from './executionState.js';
+import {
+  buildFallbackReport,
+  buildInitialPrompt,
+  buildResumePrompt,
+  parseAndGroundReport,
+} from './planner.js';
+import { buildSystemPrompt } from './systemPrompt.js';
+import { createToolRegistry } from './toolRegistry.js';
+
+async function generateNextInvestigationId() {
+  const year = new Date().getUTCFullYear();
+  const prefix = `INVG-${year}-`;
+  const existing = await Investigation.find({ investigationId: new RegExp(`^${prefix}\\d+$`) })
+    .select('investigationId')
+    .lean();
+
+  let maxNum = 0;
+  for (const doc of existing) {
+    const num = Number.parseInt(doc.investigationId.replace(prefix, ''), 10);
+    if (!Number.isNaN(num) && num > maxNum) {
+      maxNum = num;
+    }
+  }
+
+  return `${prefix}${String(maxNum + 1).padStart(3, '0')}`;
+}
+
+async function resolveContext({ incidentId, batchId }) {
+  let incident = null;
+  let resolvedBatchId = batchId ? batchId.trim().toUpperCase() : null;
+
+  if (incidentId) {
+    const normalizedIncidentId = incidentId.trim().toUpperCase();
+    incident = await Incident.findOne({ incidentId: normalizedIncidentId }).lean();
+    if (!incident) {
+      throw new AppError(
+        `Incident '${normalizedIncidentId}' not found`,
+        404,
+        'INCIDENT_NOT_FOUND'
+      );
+    }
+    if (resolvedBatchId && resolvedBatchId !== incident.batchId) {
+      throw new AppError(
+        `Incident '${normalizedIncidentId}' belongs to batch '${incident.batchId}', not '${resolvedBatchId}'`,
+        400,
+        'BATCH_INCIDENT_MISMATCH'
+      );
+    }
+    resolvedBatchId = incident.batchId;
+  }
+
+  if (!resolvedBatchId) {
+    throw new AppError(
+      'Either incidentId or batchId must be provided to start an investigation',
+      400,
+      'MISSING_TARGET_IDENTIFIER'
+    );
+  }
+
+  const batch = await Batch.findOne({ batchId: resolvedBatchId }).select('_id batchId').lean();
+
+  if (!incident) {
+    incident = await Incident.findOne({ batchId: resolvedBatchId })
+      .sort({ createdAt: -1 })
+      .lean();
+  }
+
+  return {
+    incident,
+    batchId: resolvedBatchId,
+    batchRef: batch?._id || null,
+  };
+}
+
+async function persistInvestigationSafe(investigationDoc, executionState, memory, finalReport) {
+  const snapshot = executionState.toPersistenceSnapshot();
+  investigationDoc.agentStatus = snapshot.agentStatus;
+  investigationDoc.model = snapshot.model;
+  investigationDoc.selectedTools = snapshot.selectedTools;
+  investigationDoc.toolCalls = snapshot.toolCalls;
+  investigationDoc.iterationCount = snapshot.iterationCount;
+  investigationDoc.maxIterations = snapshot.maxIterations;
+  investigationDoc.completedAt = snapshot.completedAt;
+  investigationDoc.errors = snapshot.errors;
+  investigationDoc.stoppingReason = snapshot.stoppingReason;
+  investigationDoc.finalReport = finalReport;
+  investigationDoc.findings = Array.isArray(finalReport?.findings) ? finalReport.findings : [];
+  investigationDoc.conversationMessages = memory.getMessages();
+
+  try {
+    await investigationDoc.save();
+  } catch (err) {
+    console.error('[agent] Failed to persist investigation state:', err.message);
+    executionState.recordError('PERSISTENCE', 'DB_SAVE_ERROR', err.message);
+  }
+}
+
+async function requestStructuredSynthesis({ client, model, memory, batchId, incidentId }) {
+  const synthesisMessages = [
+    ...memory.getMessages(),
+    {
+      role: 'user',
+      content: `Produce the final investigation report as a single valid JSON object for batchId '${batchId}' (incidentId: ${
+        incidentId ? `'${incidentId}'` : 'null'
+      }) strictly following the required 16-field JSON schema. Cite only observed tool outputs and evidenceReferences.`,
+    },
+  ];
+
+  const response = await client.chat.completions.create({
+    model,
+    messages: synthesisMessages,
+    temperature: 0.1,
+    response_format: { type: 'json_object' },
+  });
+
+  return response.choices?.[0]?.message?.content || '';
+}
+
+async function executeAgentLoop({
+  investigationDoc,
+  executionState,
+  memory,
+  client,
+  toolRegistry,
+  incidentId,
+  batchId,
+}) {
+  const openAITools = toolRegistry.getOpenAITools();
+  let finalReport = null;
+
+  try {
+    while (!executionState.hasReachedMaxIterations()) {
+      if (executionState.isTimedOut()) {
+        executionState.finish('TIMED_OUT', 'EXECUTION_TIMEOUT_EXCEEDED');
+        executionState.recordError(
+          'ORCHESTRATOR',
+          'TIMEOUT',
+          `Investigation exceeded ${executionState.timeoutMs}ms execution limit.`
+        );
+        finalReport = buildFallbackReport({
+          incidentId,
+          batchId,
+          investigationStatus: 'TIMED_OUT',
+          executionState,
+          memory,
+          reason: `Execution stopped after exceeding ${executionState.timeoutMs}ms timeout.`,
+        });
+        await persistInvestigationSafe(investigationDoc, executionState, memory, finalReport);
+        return;
+      }
+
+      const iteration = executionState.incrementIteration();
+
+      const response = await client.chat.completions.create({
+        model: executionState.model,
+        messages: memory.getMessages(),
+        tools: openAITools,
+        tool_choice: 'auto',
+        temperature: 0.1,
+      });
+
+      const choice = response?.choices?.[0];
+      const assistantMessage = choice?.message;
+
+      if (!assistantMessage) {
+        throw new Error('OpenAI returned an empty completion choice.');
+      }
+
+      memory.addAssistantMessage(assistantMessage);
+
+      const toolCalls = Array.isArray(assistantMessage.tool_calls)
+        ? assistantMessage.tool_calls
+        : [];
+
+      if (toolCalls.length > 0) {
+        for (const tc of toolCalls) {
+          const toolName = tc.function?.name || 'unknown';
+          const rawArgs = tc.function?.arguments || '{}';
+
+          let parsedForDedup = {};
+          try {
+            parsedForDedup = typeof rawArgs === 'string' ? JSON.parse(rawArgs || '{}') : rawArgs;
+          } catch {
+            parsedForDedup = {};
+          }
+
+          // Duplicate tool-call guard (only if tool is allowlisted and args previously succeeded)
+          if (toolRegistry.hasTool(toolName) && executionState.isDuplicateCall(toolName, parsedForDedup)) {
+            const dupPayload = {
+              ok: false,
+              errorCode: 'DUPLICATE_TOOL_CALL_PREVENTED',
+              message: `Tool '${toolName}' was already executed with identical arguments. Use the earlier result or choose a different tool/argument.`,
+            };
+            executionState.recordToolCall({
+              callId: tc.id,
+              iteration,
+              toolName,
+              arguments: parsedForDedup,
+              status: 'BLOCKED_DUPLICATE',
+              durationMs: 0,
+              output: dupPayload,
+              error: dupPayload.message,
+              evidenceReferences: [],
+            });
+            memory.addToolResult(tc.id, dupPayload);
+            continue;
+          }
+
+          const startedMs = Date.now();
+          const execResult = await toolRegistry.executeTool(toolName, rawArgs);
+          const durationMs = Date.now() - startedMs;
+
+          executionState.recordToolCall({
+            callId: tc.id,
+            iteration,
+            toolName,
+            arguments: execResult.validatedArgs,
+            status: execResult.status,
+            durationMs,
+            output: execResult.output,
+            error: execResult.error,
+            evidenceReferences: execResult.evidenceReferences,
+          });
+
+          if (execResult.status === 'ERROR') {
+            executionState.recordError('TOOL_EXECUTION', toolName, execResult.error);
+          }
+
+          memory.addEvidenceReferences(execResult.evidenceReferences);
+          memory.addToolResult(tc.id, execResult.output);
+        }
+
+        // Persist progressive state after each tool-calling iteration
+        await persistInvestigationSafe(investigationDoc, executionState, memory, finalReport);
+        continue;
+      }
+
+      // No tool calls requested: parse or request structured JSON report
+      let parsed = parseAndGroundReport({
+        rawText: assistantMessage.content,
+        incidentId,
+        batchId,
+        executionState,
+        memory,
+      });
+
+      if (!parsed.valid) {
+        const synthesisRaw = await requestStructuredSynthesis({
+          client,
+          model: executionState.model,
+          memory,
+          batchId,
+          incidentId,
+        });
+        parsed = parseAndGroundReport({
+          rawText: synthesisRaw,
+          incidentId,
+          batchId,
+          executionState,
+          memory,
+        });
+      }
+
+      const dbErrors = executionState.getDatabaseErrorCount();
+      const successes = executionState.getSuccessfulToolCount();
+
+      if (dbErrors > 0 && successes === 0) {
+        executionState.finish('FAILED', 'MONGODB_TOOL_FAILURE');
+        finalReport = buildFallbackReport({
+          incidentId,
+          batchId,
+          investigationStatus: 'FAILED',
+          executionState,
+          memory,
+          reason: 'All executed database tools failed due to database errors.',
+        });
+      } else if (!parsed.valid) {
+        executionState.finish('FAILED', 'REPORT_SCHEMA_VALIDATION_FAILED');
+        executionState.recordError(
+          'PLANNER',
+          'INVALID_REPORT_JSON',
+          'LLM final response could not be validated against the investigation report schema.'
+        );
+        finalReport = buildFallbackReport({
+          incidentId,
+          batchId,
+          investigationStatus: 'FAILED',
+          executionState,
+          memory,
+          reason: 'LLM did not return a valid structured investigation JSON report.',
+        });
+      } else {
+        finalReport = parsed.report;
+        const anyRecordFound = executionState.toolCalls.some(
+          (c) => c.status === 'SUCCESS' && c.output?.found === true
+        );
+        const resolvedStatus =
+          !anyRecordFound || finalReport.investigationStatus === 'INSUFFICIENT_EVIDENCE'
+            ? 'INSUFFICIENT_EVIDENCE'
+            : 'COMPLETED';
+        finalReport.investigationStatus = resolvedStatus;
+        executionState.finish(
+          resolvedStatus,
+          resolvedStatus === 'INSUFFICIENT_EVIDENCE'
+            ? 'INSUFFICIENT_EVIDENCE'
+            : 'LLM_COMPLETED_INVESTIGATION'
+        );
+      }
+
+      await persistInvestigationSafe(investigationDoc, executionState, memory, finalReport);
+      return;
+    }
+
+    // Reached max iterations without final answer
+    executionState.finish('MAX_ITERATIONS_REACHED', 'MAX_ITERATIONS_REACHED');
+    executionState.recordError(
+      'ORCHESTRATOR',
+      'MAX_ITERATIONS_REACHED',
+      `Stopped safely after reaching maximum tool-call loop limit (${executionState.maxIterations}).`
+    );
+
+    finalReport = buildFallbackReport({
+      incidentId,
+      batchId,
+      investigationStatus: 'MAX_ITERATIONS_REACHED',
+      executionState,
+      memory,
+      reason: `Agent stopped safely after ${executionState.maxIterations} iterations without completing synthesis.`,
+    });
+    await persistInvestigationSafe(investigationDoc, executionState, memory, finalReport);
+  } catch (error) {
+    const safeError = sanitizeOpenAIError(error);
+    executionState.recordError('OPENAI_API', safeError.code, safeError.message);
+    executionState.finish('FAILED', 'OPENAI_API_ERROR');
+    finalReport = buildFallbackReport({
+      incidentId,
+      batchId,
+      investigationStatus: 'FAILED',
+      executionState,
+      memory,
+      reason: `Agent halted safely due to LLM API error: ${safeError.message}`,
+    });
+    await persistInvestigationSafe(investigationDoc, executionState, memory, finalReport);
+  }
+}
+
+export async function runInvestigation({
+  incidentId = null,
+  batchId = null,
+  userRequest = '',
+  model = null,
+  maxIterations = null,
+  timeoutMs = null,
+  openaiClient = null,
+  toolRegistry = createToolRegistry(),
+} = {}) {
+  const openAIConfig = getOpenAIConfig();
+  const resolvedModel = model?.trim() || openAIConfig.model;
+  const resolvedMaxIterations = maxIterations || openAIConfig.maxIterations;
+  const resolvedTimeoutMs = timeoutMs || openAIConfig.timeoutMs;
+
+  const context = await resolveContext({ incidentId, batchId });
+  const investigationId = await generateNextInvestigationId();
+
+  const resolvedUserRequest =
+    userRequest?.trim() ||
+    (context.incident
+      ? `Investigate incident ${context.incident.incidentId} (${context.incident.incidentType}) for batch ${context.batchId}.`
+      : `Investigate safety and supply-chain compliance for batch ${context.batchId}.`);
+
+  const executionState = new ExecutionState({
+    investigationId,
+    model: resolvedModel,
+    maxIterations: resolvedMaxIterations,
+    timeoutMs: resolvedTimeoutMs,
+  });
+
+  const memory = new AgentMemory();
+  memory.setSystemPrompt(buildSystemPrompt());
+  memory.addUserMessage(
+    buildInitialPrompt({
+      incident: context.incident,
+      batchId: context.batchId,
+      userRequest: resolvedUserRequest,
+    })
+  );
+
+  const investigationDoc = await Investigation.create({
+    investigationId,
+    incidentId: context.incident?.incidentId || (incidentId ? incidentId.trim().toUpperCase() : null),
+    incidentRef: context.incident?._id || null,
+    batchId: context.batchId,
+    batchRef: context.batchRef,
+    userRequest: resolvedUserRequest,
+    agentStatus: 'RUNNING',
+    model: resolvedModel,
+    maxIterations: resolvedMaxIterations,
+    startedAt: executionState.startedAt,
+    conversationMessages: memory.getMessages(),
+    isSynthetic: true,
+  });
+
+  let client = openaiClient;
+  if (!client) {
+    try {
+      client = createOpenAIClient({ timeoutMs: resolvedTimeoutMs });
+    } catch (configError) {
+      const safeError = sanitizeOpenAIError(configError);
+      executionState.recordError('OPENAI_CONFIG', safeError.code, safeError.message);
+      executionState.finish('FAILED', 'OPENAI_NOT_CONFIGURED');
+      const fallback = buildFallbackReport({
+        incidentId: investigationDoc.incidentId,
+        batchId: context.batchId,
+        investigationStatus: 'FAILED',
+        executionState,
+        memory,
+        reason: safeError.message,
+      });
+      await persistInvestigationSafe(investigationDoc, executionState, memory, fallback);
+      return Investigation.findOne({ investigationId }).populate('batchRef incidentRef').lean();
+    }
+  }
+
+  await executeAgentLoop({
+    investigationDoc,
+    executionState,
+    memory,
+    client,
+    toolRegistry,
+    incidentId: investigationDoc.incidentId,
+    batchId: context.batchId,
+  });
+
+  try {
+    const saved = await Investigation.findOne({ investigationId })
+      .populate('batchRef incidentRef')
+      .lean();
+    if (saved) return saved;
+  } catch (err) {
+    console.error('[agent] Unable to reload persisted investigation:', err.message);
+  }
+
+  const fallbackObj = investigationDoc.toObject();
+  delete fallbackObj.conversationMessages;
+  return fallbackObj;
+}
+
+export async function resumeInvestigation({
+  investigationId,
+  instruction = '',
+  additionalIterations = 4,
+  timeoutMs = null,
+  openaiClient = null,
+  toolRegistry = createToolRegistry(),
+} = {}) {
+  const normalizedId = investigationId.trim().toUpperCase();
+  const investigationDoc = await Investigation.findOne({ investigationId: normalizedId }).select(
+    '+conversationMessages'
+  );
+
+  if (!investigationDoc) {
+    throw new AppError(
+      `Investigation '${normalizedId}' not found`,
+      404,
+      'INVESTIGATION_NOT_FOUND'
+    );
+  }
+
+  const openAIConfig = getOpenAIConfig();
+  const resolvedTimeoutMs = timeoutMs || openAIConfig.timeoutMs;
+
+  const previousStatus = investigationDoc.agentStatus;
+  investigationDoc.resumeHistory.push({
+    resumedAt: new Date(),
+    instruction: instruction?.trim() || '',
+    previousStatus,
+  });
+
+  const executionState = new ExecutionState({
+    investigationId: investigationDoc.investigationId,
+    model: investigationDoc.model || openAIConfig.model,
+    maxIterations: investigationDoc.maxIterations || openAIConfig.maxIterations,
+    timeoutMs: resolvedTimeoutMs,
+    startedAt: investigationDoc.startedAt,
+  });
+  executionState.restoreFromSaved(investigationDoc);
+  executionState.resetRunTimer(additionalIterations);
+
+  const memory = new AgentMemory();
+  if (
+    Array.isArray(investigationDoc.conversationMessages) &&
+    investigationDoc.conversationMessages.length > 0
+  ) {
+    memory.restoreFromSaved(
+      investigationDoc.conversationMessages,
+      investigationDoc.toolCalls
+    );
+    memory.setSystemPrompt(buildSystemPrompt());
+  } else {
+    memory.setSystemPrompt(buildSystemPrompt());
+    memory.addUserMessage(
+      buildInitialPrompt({
+        incident: null,
+        batchId: investigationDoc.batchId,
+        userRequest: investigationDoc.userRequest,
+      })
+    );
+  }
+
+  memory.addUserMessage(
+    buildResumePrompt({
+      instruction: instruction?.trim(),
+      priorStatus: previousStatus,
+    })
+  );
+
+  let client = openaiClient;
+  if (!client) {
+    try {
+      client = createOpenAIClient({ timeoutMs: resolvedTimeoutMs });
+    } catch (configError) {
+      const safeError = sanitizeOpenAIError(configError);
+      executionState.recordError('OPENAI_CONFIG', safeError.code, safeError.message);
+      executionState.finish('FAILED', 'OPENAI_NOT_CONFIGURED');
+      const fallback = buildFallbackReport({
+        incidentId: investigationDoc.incidentId,
+        batchId: investigationDoc.batchId,
+        investigationStatus: 'FAILED',
+        executionState,
+        memory,
+        reason: safeError.message,
+      });
+      await persistInvestigationSafe(investigationDoc, executionState, memory, fallback);
+      return Investigation.findOne({ investigationId: normalizedId })
+        .populate('batchRef incidentRef')
+        .lean();
+    }
+  }
+
+  await executeAgentLoop({
+    investigationDoc,
+    executionState,
+    memory,
+    client,
+    toolRegistry,
+    incidentId: investigationDoc.incidentId,
+    batchId: investigationDoc.batchId,
+  });
+
+  try {
+    const saved = await Investigation.findOne({ investigationId: normalizedId })
+      .populate('batchRef incidentRef')
+      .lean();
+    if (saved) return saved;
+  } catch (err) {
+    console.error('[agent] Unable to reload resumed investigation:', err.message);
+  }
+
+  const fallbackObj = investigationDoc.toObject();
+  delete fallbackObj.conversationMessages;
+  return fallbackObj;
+}

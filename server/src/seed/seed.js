@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { getEnv } from '../config/env.js';
 import { connectDB, disconnectDB } from '../config/db.js';
 import {
@@ -116,4 +118,10 @@ async function runCliSeed() {
   }
 }
 
-runCliSeed();
+const isMainModule =
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isMainModule) {
+  runCliSeed();
+}
