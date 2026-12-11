@@ -7,6 +7,7 @@ import {
 import { AppError } from '../middleware/errorHandler.js';
 import { Batch, Incident, Investigation } from '../models/index.js';
 import { AgentMemory } from './agentMemory.js';
+import { collectDeterministicEvidence } from './deterministicCollector.js';
 import { ExecutionState } from './executionState.js';
 import { buildDeterministicEvidenceReport } from './evidenceSynthesizer.js';
 import {
@@ -97,6 +98,7 @@ async function persistInvestigationSafe(
   const snapshot = executionState.toPersistenceSnapshot();
   investigationDoc.agentStatus = snapshot.agentStatus;
   investigationDoc.model = snapshot.model;
+  investigationDoc.executionMode = snapshot.executionMode;
   investigationDoc.selectedTools = snapshot.selectedTools;
   investigationDoc.toolCalls = snapshot.toolCalls;
   investigationDoc.iterationCount = snapshot.iterationCount;
@@ -634,7 +636,9 @@ async function executeAgentLoop({
       memory,
       reason: isTimeoutFailure
         ? `Agent halted safely due to timeout: ${safeError.message}`
-        : `Agent halted safely due to LLM API error: ${safeError.message}`,
+        : safeError.isRateLimit
+          ? `External AI rate limit/quota reached (${safeError.message}). Run Offline Deterministic mode to collect MongoDB evidence and synthesize a report with zero AI calls.`
+          : `Agent halted safely due to LLM API error: ${safeError.message}`,
     });
     await persistInvestigationSafe(
       investigationDoc,
@@ -657,6 +661,80 @@ function buildResumeToolSummary(toolCalls = []) {
     .join('\n');
 }
 
+async function executeDeterministicFlow({
+  investigationDoc,
+  executionState,
+  memory,
+  toolRegistry,
+  resolvedTimeoutMs,
+  reason = '',
+}) {
+  executionState.executionMode = 'deterministic';
+  executionState.resetRunTimer(0, resolvedTimeoutMs);
+
+  await collectDeterministicEvidence({
+    incidentId: investigationDoc.incidentId,
+    batchId: investigationDoc.batchId,
+    executionState,
+    memory,
+    toolRegistry,
+  });
+
+  const dbErrors = executionState.getDatabaseErrorCount();
+  const successes = executionState.getSuccessfulToolCount();
+  const anyRecordFound = executionState.toolCalls.some(
+    (c) => c.status === 'SUCCESS' && c.output?.found === true
+  );
+
+  let resolvedStatus;
+  let stoppingReason;
+  if (dbErrors > 0 && successes === 0) {
+    resolvedStatus = 'FAILED';
+    stoppingReason = 'MONGODB_TOOL_FAILURE';
+  } else if (anyRecordFound) {
+    resolvedStatus = 'COMPLETED';
+    stoppingReason = 'DETERMINISTIC_SYNTHESIS_COMPLETED';
+  } else {
+    resolvedStatus = 'INSUFFICIENT_EVIDENCE';
+    stoppingReason = 'DETERMINISTIC_INSUFFICIENT_EVIDENCE';
+  }
+
+  executionState.finish(resolvedStatus, stoppingReason);
+
+  const deterministicReport = buildDeterministicEvidenceReport({
+    incidentId: investigationDoc.incidentId,
+    batchId: investigationDoc.batchId,
+    investigationStatus: resolvedStatus,
+    executionState,
+    memory,
+    reason,
+    isDeterministicMode: true,
+  });
+
+  await persistInvestigationSafe(
+    investigationDoc,
+    executionState,
+    memory,
+    deterministicReport,
+    true
+  );
+
+  try {
+    const saved = await Investigation.findOne({
+      investigationId: investigationDoc.investigationId,
+    })
+      .populate('batchRef incidentRef')
+      .lean();
+    if (saved) return saved;
+  } catch (err) {
+    console.error('[agent] Unable to reload deterministic investigation:', err.message);
+  }
+
+  const fallbackObj = investigationDoc.toObject();
+  delete fallbackObj.conversationMessages;
+  return fallbackObj;
+}
+
 export async function runInvestigation({
   incidentId = null,
   batchId = null,
@@ -664,12 +742,18 @@ export async function runInvestigation({
   model = null,
   maxIterations = null,
   timeoutMs = null,
+  mode = 'agent',
   openaiClient = null,
   toolRegistry = createToolRegistry(),
 } = {}) {
   const openAIConfig = getOpenAIConfig();
-  const resolvedModel = model?.trim() || openAIConfig.model;
-  const resolvedMaxIterations = maxIterations || openAIConfig.maxIterations;
+  const resolvedMode = mode === 'deterministic' ? 'deterministic' : 'agent';
+  const resolvedModel =
+    resolvedMode === 'deterministic'
+      ? 'deterministic-offline'
+      : model?.trim() || openAIConfig.model;
+  const resolvedMaxIterations =
+    resolvedMode === 'deterministic' ? 1 : maxIterations || openAIConfig.maxIterations;
   const resolvedTimeoutMs = timeoutMs || openAIConfig.timeoutMs;
   const resolvedTurnTimeoutMs = Math.min(
     openAIConfig.turnTimeoutMs || 120000,
@@ -688,6 +772,7 @@ export async function runInvestigation({
   const executionState = new ExecutionState({
     investigationId,
     model: resolvedModel,
+    executionMode: resolvedMode,
     maxIterations: resolvedMaxIterations,
     timeoutMs: resolvedTimeoutMs,
   });
@@ -712,11 +797,23 @@ export async function runInvestigation({
     userRequest: resolvedUserRequest,
     agentStatus: 'RUNNING',
     model: resolvedModel,
+    executionMode: resolvedMode,
     maxIterations: resolvedMaxIterations,
     startedAt: executionState.startedAt,
     conversationMessages: memory.getResponseInput(),
     isSynthetic: true,
   });
+
+  if (resolvedMode === 'deterministic') {
+    return executeDeterministicFlow({
+      investigationDoc,
+      executionState,
+      memory,
+      toolRegistry,
+      resolvedTimeoutMs,
+      reason: '',
+    });
+  }
 
   const isLiveSdkClient = !openaiClient;
   let client = openaiClient;
@@ -832,52 +929,22 @@ export async function resumeInvestigation({
     );
   }
 
-  // Deterministic offline resume mode: generate validated 16-field report purely from persisted tool outputs
+  // Deterministic offline resume mode: collect any missing MongoDB tool evidence and
+  // synthesize a validated 16-field report with zero external LLM calls.
   if (mode === 'deterministic') {
-    executionState.resetRunTimer(0, resolvedTimeoutMs);
-    const anyRecordFound = executionState.toolCalls.some(
-      (c) => c.status === 'SUCCESS' && c.output?.found === true
-    );
-    const resolvedStatus = anyRecordFound ? 'COMPLETED' : 'INSUFFICIENT_EVIDENCE';
-    const stoppingReason = anyRecordFound
-      ? 'DETERMINISTIC_SYNTHESIS_COMPLETED'
-      : 'DETERMINISTIC_INSUFFICIENT_EVIDENCE';
-    executionState.finish(resolvedStatus, stoppingReason);
-
-    const deterministicReport = buildDeterministicEvidenceReport({
-      incidentId: investigationDoc.incidentId,
-      batchId: investigationDoc.batchId,
-      investigationStatus: resolvedStatus,
-      executionState,
-      memory,
-      reason: instruction?.trim()
-        ? `Deterministic synthesis requested (${instruction.trim()}).`
-        : '',
-      isDeterministicMode: true,
-    });
-
-    await persistInvestigationSafe(
+    return executeDeterministicFlow({
       investigationDoc,
       executionState,
       memory,
-      deterministicReport,
-      true
-    );
-
-    try {
-      const saved = await Investigation.findOne({ investigationId: normalizedId })
-        .populate('batchRef incidentRef')
-        .lean();
-      if (saved) return saved;
-    } catch (err) {
-      console.error('[agent] Unable to reload deterministically resumed investigation:', err.message);
-    }
-
-    const fallbackObj = investigationDoc.toObject();
-    delete fallbackObj.conversationMessages;
-    return fallbackObj;
+      toolRegistry,
+      resolvedTimeoutMs,
+      reason: instruction?.trim()
+        ? `Deterministic synthesis requested (${instruction.trim()}).`
+        : '',
+    });
   }
 
+  executionState.executionMode = 'agent';
   executionState.resetRunTimer(additionalIterations, resolvedTimeoutMs);
   memory.addUserMessage(
     buildResumePrompt({

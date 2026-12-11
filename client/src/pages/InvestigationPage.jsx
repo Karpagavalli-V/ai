@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   Bot,
   CheckCircle2,
+  Database,
   FileCheck2,
   Loader2,
   Play,
@@ -49,15 +50,37 @@ import {
   startInvestigation,
 } from '../services/recallService.js';
 
+function isOfflineDeterministicRun(inv) {
+  if (!inv) return false;
+  return (
+    inv.executionMode === 'deterministic' ||
+    String(inv.stoppingReason || '').startsWith('DETERMINISTIC_') ||
+    inv.model === 'deterministic-offline' ||
+    (inv.finalReport?.limitations || []).some((item) =>
+      /deterministic evidence synthesis/i.test(String(item))
+    )
+  );
+}
+
+function hasOpenRouterQuotaError(inv) {
+  return (inv?.errors || []).some(
+    (err) =>
+      err?.code === 'OPENAI_RATE_LIMITED' ||
+      /429|free-models-per-day|rate limit exceeded/i.test(String(err?.message || ''))
+  );
+}
+
 export function InvestigationPage() {
-  const { auth, setSignInOpen } = useAppContext();
+  const { auth } = useAppContext();
   const { id: routeInvestigationId } = useParams();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
 
   const initialIncidentParam = searchParams.get('incidentId') || '';
   const initialBatchParam = searchParams.get('batchId') || '';
 
+  const [launchMode, setLaunchMode] = useState('agent');
   const [targetMode, setTargetMode] = useState(
     initialBatchParam && !initialIncidentParam ? 'batch' : 'incident'
   );
@@ -159,16 +182,32 @@ export function InvestigationPage() {
 
     try {
       const payload = {
+        mode: launchMode,
         ...(targetMode === 'incident'
           ? { incidentId: selectedIncidentId }
           : { batchId: selectedBatchId }),
         ...(userRequest.trim() ? { userRequest: userRequest.trim() } : {}),
-        ...(selectedModel !== '__DEFAULT__' ? { model: selectedModel } : {}),
-        maxIterations: Number(maxIterations),
+        ...(launchMode === 'agent' && selectedModel !== '__DEFAULT__'
+          ? { model: selectedModel }
+          : {}),
+        ...(launchMode === 'agent' ? { maxIterations: Number(maxIterations) } : {}),
       };
 
       const created = await startInvestigation(payload);
-      toast.success(`Investigation ${created.investigationId} finished (${created.agentStatus})`);
+      if (hasOpenRouterQuotaError(created)) {
+        const quotaMsg =
+          'OpenRouter AI quota is exhausted (HTTP 429). Use Offline Deterministic mode below to collect MongoDB evidence and generate a full report with 0 AI calls.';
+        setActionError(quotaMsg);
+        toast.warning('OpenRouter quota reached (HTTP 429) — offline mode recommended.');
+      } else if (created.agentStatus === 'FAILED' || created.agentStatus === 'TIMED_OUT') {
+        toast.warning(`Investigation ${created.investigationId} ended with status ${created.agentStatus}`);
+      } else if (launchMode === 'deterministic') {
+        const msg = `Offline investigation ${created.investigationId} completed (${created.agentStatus}) using MongoDB records with no AI calls.`;
+        setActionSuccess(msg);
+        toast.success(msg);
+      } else {
+        toast.success(`Investigation ${created.investigationId} finished (${created.agentStatus})`);
+      }
       setActiveId(created.investigationId);
       setActiveTab('report');
       navigate(`/investigation/${encodeURIComponent(created.investigationId)}`);
@@ -214,13 +253,13 @@ export function InvestigationPage() {
       const updated = await resumeInvestigation(activeId, {
         mode: 'deterministic',
       });
-      const msg = `Evidence report generated for ${updated.investigationId} (${updated.agentStatus}) using collected tool outputs with no AI calls.`;
+      const msg = `Offline deterministic report generated for ${updated.investigationId} (${updated.agentStatus}) from MongoDB records with 0 AI calls.`;
       setActionSuccess(msg);
       toast.success(msg);
       setActiveTab('report');
       await Promise.all([refetchDetail(), refetchCatalog()]);
     } catch (err) {
-      setActionError(extractApiError(err, 'Failed to generate evidence report'));
+      setActionError(extractApiError(err, 'Failed to generate offline evidence report'));
     } finally {
       setSynthesizingDeterministic(false);
     }
@@ -269,12 +308,52 @@ export function InvestigationPage() {
           <Panel
             title={
               <span className="inline-flex items-center gap-2">
-                <Bot className="h-4 w-4 text-primary" />
-                <span>New Agent Investigation</span>
+                {launchMode === 'deterministic' ? (
+                  <Database className="h-4 w-4 text-[#0B1F3A]" />
+                ) : (
+                  <Bot className="h-4 w-4 text-primary" />
+                )}
+                <span>New Investigation</span>
               </span>
             }
           >
             <form onSubmit={handleStartInvestigation} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label className="text-xs">Investigation Mode</Label>
+                <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
+                  <button
+                    type="button"
+                    onClick={() => setLaunchMode('agent')}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 transition-colors ${
+                      launchMode === 'agent'
+                        ? 'bg-background text-foreground shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <Bot className="h-3.5 w-3.5" />
+                    <span>AI Agent</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLaunchMode('deterministic')}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 transition-colors ${
+                      launchMode === 'deterministic'
+                        ? 'bg-[#0B1F3A] text-white shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <Database className="h-3.5 w-3.5" />
+                    <span>Offline Mode</span>
+                  </button>
+                </div>
+                {launchMode === 'deterministic' && (
+                  <p className="rounded-lg border border-[#0B1F3A]/15 bg-[#0B1F3A]/5 px-2.5 py-2 text-[11px] leading-relaxed text-foreground">
+                    Executes MongoDB investigation tools directly and builds a complete 16-field
+                    evidence report with <strong className="font-semibold">0 OpenRouter AI calls</strong>.
+                  </p>
+                )}
+              </div>
+
               <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
                 <button
                   type="button"
@@ -374,44 +453,46 @@ export function InvestigationPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="inv-model" className="text-xs">
-                    Agent Model
-                  </Label>
-                  <Select value={selectedModel} onValueChange={setSelectedModel}>
-                    <SelectTrigger id="inv-model" className="text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="__DEFAULT__" className="text-xs">
-                        Server Default ({catalog?.configuredModel || 'env OPENAI_MODEL'})
-                      </SelectItem>
-                      <SelectItem value="recursive/flint-v1.1:free" className="text-xs">
-                        recursive/flint-v1.1:free (Free)
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="inv-iters" className="text-xs">
-                    Max Iterations
-                  </Label>
-                  <Select value={maxIterations} onValueChange={setMaxIterations}>
-                    <SelectTrigger id="inv-iters" className="text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {[3, 5, 8, 10, 12].map((n) => (
-                        <SelectItem key={n} value={String(n)} className="text-xs">
-                          {n} iterations
+              {launchMode === 'agent' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="inv-model" className="text-xs">
+                      Agent Model
+                    </Label>
+                    <Select value={selectedModel} onValueChange={setSelectedModel}>
+                      <SelectTrigger id="inv-model" className="text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__DEFAULT__" className="text-xs">
+                          Server Default ({catalog?.configuredModel || 'env OPENAI_MODEL'})
                         </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                        <SelectItem value="recursive/flint-v1.1:free" className="text-xs">
+                          recursive/flint-v1.1:free (Free)
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="inv-iters" className="text-xs">
+                      Max Iterations
+                    </Label>
+                    <Select value={maxIterations} onValueChange={setMaxIterations}>
+                      <SelectTrigger id="inv-iters" className="text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {[3, 5, 8, 10, 12].map((n) => (
+                          <SelectItem key={n} value={String(n)} className="text-xs">
+                            {n} iterations
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <Button
                 type="submit"
@@ -419,17 +500,27 @@ export function InvestigationPage() {
                   running ||
                   (targetMode === 'incident' ? !selectedIncidentId : !selectedBatchId.trim())
                 }
-                className="w-full"
+                className={`w-full ${
+                  launchMode === 'deterministic' ? 'bg-[#0B1F3A] text-white hover:bg-[#132E56]' : ''
+                }`}
               >
                 {running ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Running Autonomous Agent...
+                    {launchMode === 'deterministic'
+                      ? 'Running Offline Investigation...'
+                      : 'Running Autonomous Agent...'}
                   </>
                 ) : (
                   <>
-                    <Play className="h-4 w-4" />
-                    Start Investigation
+                    {launchMode === 'deterministic' ? (
+                      <FileCheck2 className="h-4 w-4" />
+                    ) : (
+                      <Play className="h-4 w-4" />
+                    )}
+                    {launchMode === 'deterministic'
+                      ? 'Run Offline Investigation (No AI Calls)'
+                      : 'Start Investigation'}
                   </>
                 )}
               </Button>
@@ -470,7 +561,18 @@ export function InvestigationPage() {
                       </div>
                       <div className="mt-1 flex items-center justify-between text-xs text-muted-foreground">
                         <span className="font-mono">{inv.batchId}</span>
-                        <span>{inv.toolCalls?.length || 0} tools</span>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                              isOfflineDeterministicRun(inv)
+                                ? 'bg-[#0B1F3A]/10 text-[#0B1F3A]'
+                                : 'bg-info/10 text-info'
+                            }`}
+                          >
+                            {isOfflineDeterministicRun(inv) ? 'Offline' : 'AI Agent'}
+                          </span>
+                          <span>{inv.toolCalls?.length || 0} tools</span>
+                        </div>
                       </div>
                       <div className="mt-0.5 text-[11px] text-muted-foreground">
                         {formatDateTime(inv.startedAt || inv.createdAt)}
@@ -509,6 +611,25 @@ export function InvestigationPage() {
                         {activeInvestigation.investigationId}
                       </h2>
                       <StatusBadge value={activeInvestigation.agentStatus} />
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                          isOfflineDeterministicRun(activeInvestigation)
+                            ? 'border-[#0B1F3A]/20 bg-[#0B1F3A]/10 text-[#0B1F3A]'
+                            : 'border-info/30 bg-info/10 text-info'
+                        }`}
+                      >
+                        {isOfflineDeterministicRun(activeInvestigation) ? (
+                          <>
+                            <Database className="h-3 w-3" />
+                            Offline Deterministic Mode
+                          </>
+                        ) : (
+                          <>
+                            <Bot className="h-3 w-3" />
+                            AI Agent Mode
+                          </>
+                        )}
+                      </span>
                       {activeInvestigation.incidentId && (
                         <span className="rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-xs text-foreground">
                           {activeInvestigation.incidentId}
@@ -558,6 +679,43 @@ export function InvestigationPage() {
                   </div>
                 )}
 
+                {hasOpenRouterQuotaError(activeInvestigation) &&
+                  !isOfflineDeterministicRun(activeInvestigation) && (
+                    <div className="mt-3 flex flex-col gap-3 rounded-lg border border-warning/50 bg-warning/15 p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-1.5 font-semibold text-foreground">
+                          <AlertTriangle className="h-4 w-4 text-warning-foreground" />
+                          <span>OpenRouter AI Quota Exhausted (HTTP 429)</span>
+                        </div>
+                        <p className="leading-relaxed text-muted-foreground">
+                          The configured free model reached its daily or rate limit before finishing AI
+                          reasoning. Avoid repeatedly retrying AI Agent mode; run the Offline
+                          Deterministic mode below to collect MongoDB evidence and generate the
+                          report at ₹0 cost with 0 API calls.
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleGenerateDeterministicReport}
+                        disabled={resuming || synthesizingDeterministic || running}
+                        className="shrink-0 bg-[#0B1F3A] text-white hover:bg-[#132E56]"
+                      >
+                        {synthesizingDeterministic ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            Generating Offline...
+                          </>
+                        ) : (
+                          <>
+                            <FileCheck2 className="h-3.5 w-3.5" />
+                            Generate Offline Report
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  )}
+
                 {activeInvestigation.errors?.length > 0 && (
                   <div className="mt-3 space-y-1 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
                     <div className="font-semibold">Execution Errors Logged</div>
@@ -603,11 +761,12 @@ export function InvestigationPage() {
                 <div className="mt-3 flex flex-col gap-3 rounded-lg border border-border bg-muted/40 p-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-foreground">
-                      Deterministic Offline Synthesis
+                      Offline Deterministic Mode (MongoDB-Only)
                     </div>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
-                      Deterministic mode generates the structured report using previously collected
-                      successful tool evidence and does not make OpenRouter API calls.
+                      {(activeInvestigation.toolCalls || []).some((c) => c.status === 'SUCCESS')
+                        ? 'Preserves collected tool outputs, queries any missing MongoDB tools, and synthesizes the full report offline with 0 OpenRouter calls.'
+                        : 'No tool calls ran yet — collects incident, product, batch, journey, shipment, and document evidence directly from MongoDB and builds the report with 0 OpenRouter calls.'}
                     </p>
                   </div>
                   <Button
@@ -645,9 +804,12 @@ export function InvestigationPage() {
                 <TabsContent value="report">
                   <InvestigationReportView
                     report={activeInvestigation.finalReport}
+                    executionMode={
+                      isOfflineDeterministicRun(activeInvestigation) ? 'deterministic' : 'agent'
+                    }
                     existingApprovals={investigationApprovals || []}
                     currentUser={auth.user}
-                    onRequestSignIn={() => setSignInOpen(true)}
+                    onRequestSignIn={() => navigate('/login', { state: { from: location } })}
                     onSubmitApproval={(rec, idx) => {
                       setSelectedRecommendation(rec);
                       setSelectedRecommendationIndex(idx);

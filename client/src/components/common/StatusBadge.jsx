@@ -79,11 +79,12 @@ export function StatusBadge({ value, className = '' }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize tracking-tight',
+        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize tracking-tight',
         style,
         className
       )}
     >
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-80" />
       {label.toLowerCase()}
     </span>
   );

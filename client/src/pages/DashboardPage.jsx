@@ -4,6 +4,8 @@ import {
   ArrowRight,
   Bot,
   Boxes,
+  CheckSquare,
+  FileClock,
   FileWarning,
   Package,
   ShieldAlert,
@@ -12,6 +14,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -80,16 +83,24 @@ export function DashboardPage() {
     ['UNDER_INVESTIGATION', 'QUARANTINED', 'HOLD', 'RECALLED'].includes(b.currentStatus)
   ).length;
 
+  const severityColors = {
+    CRITICAL: 'var(--destructive)',
+    HIGH: 'var(--warning)',
+    MEDIUM: 'var(--info)',
+    LOW: 'var(--muted-foreground)',
+  };
+
   const severityCounts = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].map((level) => ({
     severity: level,
     count: incidents.filter((inc) => inc.severity === level).length,
+    fill: severityColors[level],
   }));
 
   const kpis = [
     {
       label: 'Registered Products',
       value: String(products.length),
-      hint: 'Synthetic product catalog in MongoDB',
+      hint: 'Sample SKU catalog in MongoDB',
       icon: <Package className="h-4 w-4" />,
       to: '/products',
     },
@@ -120,7 +131,7 @@ export function DashboardPage() {
     <div className="space-y-6">
       <PageHeader
         title="Overview Dashboard"
-        description="Real-time view of synthetic product catalogs, batch movements, compliance documents, and safety incidents stored in MongoDB."
+        description="Operational overview of sample product catalogs, supply-chain traceability events, compliance documents, and safety incidents in this demonstration workspace."
         actions={
           <Button asChild size="sm">
             <Link to="/investigation">
@@ -146,40 +157,53 @@ export function DashboardPage() {
       </div>
 
       {demoBatch && (
-        <div className="rounded-xl border border-warning/40 bg-card p-5 shadow-card">
-          <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-warning/40 bg-warning/10 text-warning-foreground">
+        <div className="rounded-xl border border-border/80 border-l-4 border-l-warning bg-card p-5 shadow-card">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-start gap-3.5">
+              <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-warning/40 bg-warning/10 text-warning-foreground">
                 <ShieldAlert className="h-5 w-5" />
               </div>
-              <div>
+              <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-warning-foreground">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-warning-foreground">
                     Active Demonstration Scenario
                   </span>
                   <StatusBadge value={demoBatch.currentStatus} />
                 </div>
-                <h2 className="mt-1 text-base font-semibold text-foreground">
+                <h2 className="text-base font-semibold tracking-tight text-foreground">
                   Batch {demoBatch.batchId} — {demoBatch.product?.productName} (
                   {demoBatch.product?.manufacturerName})
                 </h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {demoBatch.incidents?.[0]?.incidentType || 'Potential contamination'} •{' '}
-                  {formatNumber(demoBatch.productionQuantity)} {demoBatch.unit} manufactured{' '}
-                  {formatDate(demoBatch.manufacturingDate)} • {demoBatch.events?.length || 0}{' '}
-                  supply-chain events •{' '}
-                  {
-                    (demoBatch.documents || []).filter((d) => d.verificationStatus === 'MISSING')
-                      .length
-                  }{' '}
-                  missing certificate(s) •{' '}
-                  {
-                    (demoBatch.documents || []).filter(
-                      (d) => d.verificationStatus === 'DISCREPANCY'
-                    ).length
-                  }{' '}
-                  shipment/invoice discrepancy(ies)
-                </p>
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <span className="rounded-md border border-border bg-muted/40 px-2.5 py-1 text-foreground">
+                    <span className="text-muted-foreground">Signal:</span>{' '}
+                    <span className="font-medium">
+                      {demoBatch.incidents?.[0]?.incidentType || 'Potential contamination'}
+                    </span>
+                  </span>
+                  <span className="rounded-md border border-border bg-muted/40 px-2.5 py-1 font-mono text-foreground">
+                    {formatNumber(demoBatch.productionQuantity)} {demoBatch.unit} •{' '}
+                    {formatDate(demoBatch.manufacturingDate)}
+                  </span>
+                  <span className="rounded-md border border-border bg-muted/40 px-2.5 py-1 font-mono text-foreground">
+                    {demoBatch.events?.length || 0} supply-chain events
+                  </span>
+                  <span className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1 font-medium text-destructive">
+                    {
+                      (demoBatch.documents || []).filter((d) => d.verificationStatus === 'MISSING')
+                        .length
+                    }{' '}
+                    missing cert
+                  </span>
+                  <span className="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1 font-medium text-warning-foreground">
+                    {
+                      (demoBatch.documents || []).filter(
+                        (d) => d.verificationStatus === 'DISCREPANCY'
+                      ).length
+                    }{' '}
+                    discrepancy
+                  </span>
+                </div>
               </div>
             </div>
             <div className="flex shrink-0 flex-wrap gap-2">
@@ -197,6 +221,7 @@ export function DashboardPage() {
                       : `/investigation?batchId=${encodeURIComponent(demoBatch.batchId)}`
                   }
                 >
+                  <Bot className="h-3.5 w-3.5" />
                   Investigate
                 </Link>
               </Button>
@@ -204,6 +229,57 @@ export function DashboardPage() {
           </div>
         </div>
       )}
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          {
+            step: '01',
+            title: 'Supply-Chain Trace',
+            desc: 'Inspect batches, manifests & COAs',
+            to: '/batches',
+            icon: <Boxes className="h-4 w-4 text-primary" />,
+          },
+          {
+            step: '02',
+            title: 'AI Investigation',
+            desc: 'Agent tools or offline synthesis',
+            to: '/investigation',
+            icon: <Bot className="h-4 w-4 text-primary" />,
+          },
+          {
+            step: '03',
+            title: 'Human Approvals',
+            desc: 'RBAC review & synthetic execution',
+            to: '/approvals',
+            icon: <CheckSquare className="h-4 w-4 text-primary" />,
+          },
+          {
+            step: '04',
+            title: 'Audit Ledger',
+            desc: 'Append-only decision history',
+            to: '/audit-logs',
+            icon: <FileClock className="h-4 w-4 text-primary" />,
+          },
+        ].map((item) => (
+          <Link
+            key={item.step}
+            to={item.to}
+            className="group flex items-center gap-3 rounded-xl border border-border/80 bg-card px-4 py-3 shadow-card transition-all hover:border-primary/40"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 ring-1 ring-primary/15">
+              {item.icon}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground group-hover:text-primary">
+                <span className="font-mono text-[10px] text-muted-foreground">{item.step}</span>
+                <span className="truncate">{item.title}</span>
+              </div>
+              <div className="truncate text-[11px] text-muted-foreground">{item.desc}</div>
+            </div>
+            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+          </Link>
+        ))}
+      </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Panel
@@ -228,7 +304,11 @@ export function DashboardPage() {
                       fontSize: '12px',
                     }}
                   />
-                  <Bar dataKey="count" fill="var(--primary)" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                    {severityCounts.map((entry) => (
+                      <Cell key={entry.severity} fill={entry.fill} />
+                    ))}
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>

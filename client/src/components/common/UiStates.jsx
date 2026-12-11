@@ -8,9 +8,10 @@ export function SyntheticDataBadge() {
   return (
     <Badge
       variant="outline"
-      className="border-warning/40 bg-warning/10 text-warning-foreground font-medium"
+      className="gap-1.5 border-warning/40 bg-warning/10 text-warning-foreground font-medium"
     >
-      Synthetic MongoDB Data
+      <span className="h-1.5 w-1.5 rounded-full bg-warning" />
+      Sample Data Workspace
     </Badge>
   );
 }
@@ -18,13 +19,13 @@ export function SyntheticDataBadge() {
 export function PageHeader({ title, subtitle, description, actions, showBadge = true }) {
   const text = description ?? subtitle;
   return (
-    <div className="mb-6 flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-6 flex flex-col gap-3 border-b border-border/80 pb-5 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">{title}</h1>
           {showBadge && <SyntheticDataBadge />}
         </div>
-        {text && <p className="mt-1 text-sm text-muted-foreground">{text}</p>}
+        {text && <p className="mt-1.5 max-w-3xl text-sm text-muted-foreground">{text}</p>}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -36,16 +37,24 @@ export function StatCard({ label, value, note, hint, icon, className }) {
   return (
     <div
       className={cn(
-        'rounded-xl border border-border bg-card p-5 text-card-foreground shadow-card transition-colors',
+        'rounded-xl border border-border/80 bg-card p-5 text-card-foreground shadow-card transition-all duration-150',
         className
       )}
     >
-      <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-        <span>{label}</span>
-        {icon && <span className="text-primary">{icon}</span>}
+      <div className="flex items-start justify-between gap-3">
+        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          {label}
+        </span>
+        {icon && (
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary ring-1 ring-primary/15">
+            {icon}
+          </span>
+        )}
       </div>
-      <div className="mt-2 text-3xl font-semibold tracking-tight text-foreground">{value}</div>
-      {footerText && <div className="mt-1 text-xs text-muted-foreground">{footerText}</div>}
+      <div className="mt-2.5 text-3xl font-bold tabular-nums tracking-tight text-foreground">
+        {value}
+      </div>
+      {footerText && <div className="mt-1.5 text-xs text-muted-foreground">{footerText}</div>}
     </div>
   );
 }
@@ -54,12 +63,12 @@ export function Panel({ title, description, children, action, className, bodyCla
   return (
     <section
       className={cn(
-        'rounded-xl border border-border bg-card text-card-foreground shadow-card',
+        'overflow-hidden rounded-xl border border-border/80 bg-card text-card-foreground shadow-card',
         className
       )}
     >
       {(title || action) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 bg-muted/20 px-5 py-3.5">
           <div>
             {title && <h2 className="text-sm font-semibold text-foreground">{title}</h2>}
             {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}

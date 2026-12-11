@@ -19,6 +19,7 @@ const createInvestigationBodySchema = z
     model: z.string().trim().min(2).max(80).optional().nullable(),
     maxIterations: z.coerce.number().int().min(1).max(15).optional(),
     timeoutMs: z.coerce.number().int().min(1000).max(600000).optional(),
+    mode: z.enum(['agent', 'deterministic']).optional().default('agent'),
   })
   .strict()
   .refine((data) => Boolean(data.incidentId || data.batchId), {

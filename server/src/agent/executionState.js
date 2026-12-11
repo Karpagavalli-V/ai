@@ -22,12 +22,14 @@ export class ExecutionState {
   constructor({
     investigationId,
     model,
+    executionMode = 'agent',
     maxIterations = 8,
     timeoutMs = 60000,
     startedAt = new Date(),
   }) {
     this.investigationId = investigationId;
     this.model = model;
+    this.executionMode = executionMode === 'deterministic' ? 'deterministic' : 'agent';
     this.maxIterations = maxIterations;
     this.timeoutMs = timeoutMs;
     this.startedAt = startedAt instanceof Date ? startedAt : new Date(startedAt);
@@ -145,6 +147,7 @@ export class ExecutionState {
 
   restoreFromSaved(saved) {
     if (!saved) return;
+    this.executionMode = saved.executionMode === 'deterministic' ? 'deterministic' : 'agent';
     this.iterationCount = saved.iterationCount || 0;
     this.selectedTools = new Set(saved.selectedTools || []);
     this.toolCalls = Array.isArray(saved.toolCalls) ? [...saved.toolCalls] : [];
@@ -160,6 +163,7 @@ export class ExecutionState {
     return {
       agentStatus: this.agentStatus,
       model: this.model,
+      executionMode: this.executionMode,
       selectedTools: Array.from(this.selectedTools),
       toolCalls: this.toolCalls,
       iterationCount: this.iterationCount,

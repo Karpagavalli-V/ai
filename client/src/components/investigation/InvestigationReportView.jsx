@@ -23,6 +23,7 @@ function normalizeActionText(text) {
 
 export function InvestigationReportView({
   report,
+  executionMode = null,
   existingApprovals = [],
   currentUser = null,
   onSubmitApproval = null,
@@ -39,6 +40,12 @@ export function InvestigationReportView({
   const product = report.identifiedProduct || {};
   const batch = report.batchInformation || {};
   const risk = report.riskAssessment || {};
+  const isOfflineMode =
+    executionMode === 'deterministic' ||
+    (!executionMode &&
+      (report.limitations || []).some((item) =>
+        /deterministic evidence synthesis/i.test(String(item))
+      ));
 
   return (
     <div className="space-y-5">
@@ -50,7 +57,16 @@ export function InvestigationReportView({
           </span>
         }
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                isOfflineMode
+                  ? 'border-[#0B1F3A]/20 bg-[#0B1F3A]/10 text-[#0B1F3A]'
+                  : 'border-info/30 bg-info/10 text-info'
+              }`}
+            >
+              {isOfflineMode ? 'Offline Deterministic Mode' : 'AI Agent Mode'}
+            </span>
             <span className="text-xs text-muted-foreground">Overall Risk:</span>
             <StatusBadge value={risk.overallRiskLevel || 'UNKNOWN'} />
           </div>

@@ -104,6 +104,12 @@ const investigationSchema = new mongoose.Schema(
       trim: true,
       default: 'gpt-6.2-astra',
     },
+    executionMode: {
+      type: String,
+      enum: ['agent', 'deterministic'],
+      default: 'agent',
+      index: true,
+    },
     selectedTools: {
       type: [String],
       default: [],

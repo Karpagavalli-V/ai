@@ -127,29 +127,29 @@ export function BatchesPage() {
       )}
 
       {!loading && !error && batches && batches.length > 0 && (
-        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+        <div className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-card">
           <Table>
             <TableHeader>
-              <TableRow className="bg-muted/40 hover:bg-muted/40">
-                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+              <TableRow className="bg-muted/50 hover:bg-muted/50">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider">
                   Batch ID
                 </TableHead>
-                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
-                  Product & Manufacturer
+                <TableHead className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Product &amp; Manufacturer
                 </TableHead>
-                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider">
                   Status
                 </TableHead>
-                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider">
                   Mfg / Expiry
                 </TableHead>
-                <TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
                   Quantity
                 </TableHead>
-                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider">
                   Trace Signals
                 </TableHead>
-                <TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
                   Action
                 </TableHead>
               </TableRow>
@@ -157,7 +157,7 @@ export function BatchesPage() {
             <TableBody>
               {batches.map((batch) => (
                 <TableRow key={batch.batchId}>
-                  <TableCell className="px-4 py-3 font-mono text-xs font-semibold">
+                  <TableCell className="whitespace-nowrap px-4 py-3 font-mono text-xs font-semibold">
                     <Link
                       to={`/batches/${batch.batchId}`}
                       className="text-primary hover:underline"
@@ -173,38 +173,38 @@ export function BatchesPage() {
                       {batch.product?.manufacturerName} ({batch.productId})
                     </div>
                   </TableCell>
-                  <TableCell className="px-4 py-3">
+                  <TableCell className="whitespace-nowrap px-4 py-3">
                     <StatusBadge value={batch.currentStatus} />
                   </TableCell>
-                  <TableCell className="px-4 py-3 text-xs text-muted-foreground">
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
                     <div>Mfg: {formatDate(batch.manufacturingDate)}</div>
                     <div>Exp: {formatDate(batch.expiryDate)}</div>
                   </TableCell>
-                  <TableCell className="px-4 py-3 text-right font-mono text-xs text-foreground">
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs tabular-nums text-foreground">
                     {formatNumber(batch.productionQuantity)} {batch.unit}
                   </TableCell>
                   <TableCell className="px-4 py-3 text-xs">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded-md bg-muted px-2 py-0.5 text-muted-foreground">
+                      <span className="whitespace-nowrap rounded-md bg-muted px-2 py-0.5 text-muted-foreground">
                         {batch.eventCount} events
                       </span>
-                      <span className="rounded-md bg-muted px-2 py-0.5 text-muted-foreground">
+                      <span className="whitespace-nowrap rounded-md bg-muted px-2 py-0.5 text-muted-foreground">
                         {batch.documentCount} docs
                       </span>
                       {batch.flaggedDocumentCount > 0 && (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-warning/40 bg-warning/10 px-2 py-0.5 font-medium text-warning-foreground">
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-warning/40 bg-warning/10 px-2 py-0.5 font-medium text-warning-foreground">
                           <AlertTriangle className="h-3 w-3" />
                           {batch.flaggedDocumentCount} flagged
                         </span>
                       )}
                       {batch.incidentCount > 0 && (
-                        <span className="rounded-md border border-destructive/30 bg-destructive/10 px-2 py-0.5 font-medium text-destructive">
+                        <span className="whitespace-nowrap rounded-md border border-destructive/30 bg-destructive/10 px-2 py-0.5 font-medium text-destructive">
                           {batch.incidentCount} incident{batch.incidentCount > 1 ? 's' : ''}
                         </span>
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="px-4 py-3 text-right">
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-right">
                     <Button asChild variant="outline" size="sm">
                       <Link to={`/batches/${batch.batchId}`}>
                         Inspect

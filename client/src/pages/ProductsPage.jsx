@@ -59,7 +59,7 @@ export function ProductsPage() {
     <div>
       <PageHeader
         title="Products Registry"
-        description="Synthetic catalog of food, spice, dairy, beverage, and nutraceutical SKUs linked to production batches in MongoDB."
+        description="Demonstration SKU catalog spanning organic foods, dairy, chilled beverages, infant nutrition, spices, and wellness products."
       />
 
       <div className="mb-4 flex flex-col gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card sm:flex-row sm:items-center sm:justify-between">
@@ -103,29 +103,29 @@ export function ProductsPage() {
       )}
 
       {!loading && !error && filteredProducts.length > 0 && (
-        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+        <div className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-card">
           <Table>
             <TableHeader>
-              <TableRow className="bg-muted/40 hover:bg-muted/40">
-                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+              <TableRow className="bg-muted/50 hover:bg-muted/50">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider">
                   Product ID
                 </TableHead>
-                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="min-w-[240px] px-4 py-3 text-xs font-semibold uppercase tracking-wider">
                   Product Details
                 </TableHead>
-                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider">
                   Category
                 </TableHead>
-                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider">
                   Manufacturer
                 </TableHead>
-                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider">
                   GTIN
                 </TableHead>
-                <TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
                   Batches
                 </TableHead>
-                <TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
                   Total Units
                 </TableHead>
               </TableRow>
@@ -133,7 +133,7 @@ export function ProductsPage() {
             <TableBody>
               {filteredProducts.map((product) => (
                 <TableRow key={product.productId}>
-                  <TableCell className="px-4 py-3 font-mono text-xs font-semibold text-foreground">
+                  <TableCell className="whitespace-nowrap px-4 py-3 font-mono text-xs font-semibold text-foreground">
                     {product.productId}
                   </TableCell>
                   <TableCell className="px-4 py-3">
@@ -142,10 +142,10 @@ export function ProductsPage() {
                       {product.description}
                     </div>
                   </TableCell>
-                  <TableCell className="px-4 py-3 text-xs text-muted-foreground">
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
                     {product.category}
                   </TableCell>
-                  <TableCell className="px-4 py-3">
+                  <TableCell className="whitespace-nowrap px-4 py-3">
                     <div className="text-sm font-medium text-foreground">
                       {product.manufacturerName}
                     </div>
@@ -153,18 +153,18 @@ export function ProductsPage() {
                       {product.manufacturerId}
                     </div>
                   </TableCell>
-                  <TableCell className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                  <TableCell className="whitespace-nowrap px-4 py-3 font-mono text-xs text-muted-foreground">
                     {product.gtin}
                   </TableCell>
-                  <TableCell className="px-4 py-3 text-right">
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-right">
                     <Link
                       to={`/batches?productId=${encodeURIComponent(product.productId)}`}
-                      className="inline-flex items-center rounded-md border border-border bg-accent/60 px-2.5 py-0.5 font-mono text-xs font-medium text-primary transition-colors hover:bg-accent"
+                      className="inline-flex items-center whitespace-nowrap rounded-full border border-primary/25 bg-primary/10 px-2.5 py-0.5 font-mono text-xs font-medium text-primary transition-colors hover:bg-primary/15"
                     >
                       {product.batchCount} batch{product.batchCount === 1 ? '' : 'es'}
                     </Link>
                   </TableCell>
-                  <TableCell className="px-4 py-3 text-right font-mono text-xs text-foreground">
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs tabular-nums text-foreground">
                     {formatNumber(product.totalProductionUnits)}
                   </TableCell>
                 </TableRow>

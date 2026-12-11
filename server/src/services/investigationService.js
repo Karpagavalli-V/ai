@@ -2,8 +2,11 @@ import { resumeInvestigation, runInvestigation } from '../agent/orchestrator.js'
 import { AppError } from '../middleware/errorHandler.js';
 import { Investigation } from '../models/index.js';
 
-export async function startInvestigation(payload) {
-  return runInvestigation(payload);
+export async function startInvestigation(payload = {}) {
+  return runInvestigation({
+    ...payload,
+    mode: payload.mode || 'agent',
+  });
 }
 
 export async function listInvestigations({ status, batchId, incidentId } = {}) {

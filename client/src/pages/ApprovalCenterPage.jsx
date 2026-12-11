@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   History,
   KeyRound,
   Loader2,
@@ -43,6 +44,7 @@ import {
   LoadingState,
   PageHeader,
   Panel,
+  StatCard,
 } from '../components/common/UiStates.jsx';
 import { useAppContext } from '../context/AppContext.jsx';
 import { extractApiError } from '../services/apiClient.js';
@@ -357,30 +359,30 @@ export function ApprovalCenterPage() {
       {errorMsg && <ErrorBanner message={errorMsg} />}
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
-          <div className="text-xs font-medium text-muted-foreground">Pending Review</div>
-          <div className="mt-1 text-2xl font-bold tabular-nums text-foreground">
-            {counts.PENDING}
-          </div>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
-          <div className="text-xs font-medium text-muted-foreground">Approved (Ready)</div>
-          <div className="mt-1 text-2xl font-bold tabular-nums text-info">
-            {counts.APPROVED}
-          </div>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
-          <div className="text-xs font-medium text-muted-foreground">Executed Actions</div>
-          <div className="mt-1 text-2xl font-bold tabular-nums text-success">
-            {counts.EXECUTED}
-          </div>
-        </div>
-        <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
-          <div className="text-xs font-medium text-muted-foreground">Rejected / Failed</div>
-          <div className="mt-1 text-2xl font-bold tabular-nums text-destructive">
-            {counts.REJECTED + counts.EXECUTION_FAILED}
-          </div>
-        </div>
+        <StatCard
+          label="Pending Review"
+          value={counts.PENDING}
+          hint="Awaiting QA Approver decision"
+          icon={<Clock className="h-4 w-4" />}
+        />
+        <StatCard
+          label="Approved (Ready)"
+          value={counts.APPROVED}
+          hint="Authorized, awaiting execution"
+          icon={<ShieldCheck className="h-4 w-4" />}
+        />
+        <StatCard
+          label="Executed Actions"
+          value={counts.EXECUTED}
+          hint="Completed synthetic operations"
+          icon={<CheckCircle2 className="h-4 w-4" />}
+        />
+        <StatCard
+          label="Rejected / Failed"
+          value={counts.REJECTED + counts.EXECUTION_FAILED}
+          hint="Declined or errored requests"
+          icon={<XCircle className="h-4 w-4" />}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
@@ -401,7 +403,7 @@ export function ApprovalCenterPage() {
             </div>
 
             <Tabs value={activeTab} onValueChange={setActiveTab}>
-              <TabsList className="grid w-full grid-cols-3 gap-1 sm:grid-cols-6">
+              <TabsList className="grid h-auto w-full grid-cols-3 gap-1 p-1 sm:grid-cols-6">
                 <TabsTrigger value="PENDING" className="text-[11px]">
                   Pending ({counts.PENDING})
                 </TabsTrigger>

@@ -447,6 +447,7 @@ function collectDiscrepancies({
     if (
       typeof recon.dispatchedMinusDistributorReceived === 'number' &&
       recon.dispatchedMinusDistributorReceived !== 0 &&
+      recon.totalDispatched > 0 &&
       recon.totalDistributorReceived > 0
     ) {
       const receiptRefs = [
@@ -464,10 +465,30 @@ function collectDiscrepancies({
   }
 
   for (const doc of discrepantDocuments) {
+    const ext = doc.extractedData || {};
+    const metricDetails = [];
+    if (ext.peakTempCelsius != null && ext.limitTempCelsius != null) {
+      metricDetails.push(
+        `Observed peak ${ext.peakTempCelsius}°C vs limit ${ext.limitTempCelsius}°C${
+          ext.excursionMinutes != null ? ` for ${ext.excursionMinutes} minutes` : ''
+        }.`
+      );
+    }
+    if (ext.measuredPpm != null && ext.actionThresholdPpm != null) {
+      metricDetails.push(
+        `${ext.allergenTarget || 'Measured level'}: ${ext.measuredPpm} ppm vs threshold ${ext.actionThresholdPpm} ppm.`
+      );
+    }
+    if (ext.printedCartonLot && ext.printedBlisterFoilLot) {
+      metricDetails.push(
+        `Carton lot '${ext.printedCartonLot}' vs blister foil lot '${ext.printedBlisterFoilLot}'.`
+      );
+    }
     const note =
-      doc.extractedData?.discrepancyNote ||
+      ext.discrepancyNote ||
       (doc.identifiedIssues?.length ? doc.identifiedIssues.join(' ') : null) ||
       `Document status flagged as ${doc.verificationStatus}.`;
+    const combinedDetails = metricDetails.length > 0 ? `${note} ${metricDetails.join(' ')}` : note;
     const refs = [
       doc.documentId,
       ...(doc.matchedSupplyChainEvents || []).map((e) => e.eventId),
@@ -476,7 +497,7 @@ function collectDiscrepancies({
     discrepancies.push({
       title: `Document Discrepancy: ${doc.documentId} (${doc.documentType})`,
       classification: 'CONFIRMED_DISCREPANCY',
-      details: note,
+      details: combinedDetails,
       evidenceRefs: Array.from(new Set(refs)),
     });
   }
@@ -523,6 +544,7 @@ function determineRiskAssessment({
   verifiedDocuments,
   missingDocuments,
   discrepantDocuments,
+  pendingDocuments = [],
   linkedIncidents,
   discrepancies,
   executionState,
@@ -617,6 +639,18 @@ function determineRiskAssessment({
     overallRiskLevel = 'MEDIUM';
     rationale =
       'Batch is under investigation or has non-critical open safety signals without confirmed supply-chain discrepancies.';
+  } else if (
+    batchInformation.productionQuantity != null &&
+    verifiedDocuments.length > 0 &&
+    missingDocuments.length === 0 &&
+    discrepantDocuments.length === 0 &&
+    pendingDocuments.length === 0 &&
+    confirmedDiscrepancyCount === 0 &&
+    openIncidents.length === 0 &&
+    ['RELEASED', 'DISTRIBUTED', 'IN_TRANSIT'].includes(statusStr)
+  ) {
+    overallRiskLevel = 'LOW';
+    rationale = `Batch status is ${statusStr} with ${verifiedDocuments.length} verified document(s) and no confirmed discrepancies or open safety incidents.`;
   } else if (
     batchInformation.productionQuantity != null &&
     (verifiedDocuments.length > 0 || events.length > 0) &&
@@ -845,6 +879,7 @@ export function buildDeterministicEvidenceReport({
     verifiedDocuments,
     missingDocuments,
     discrepantDocuments,
+    pendingDocuments,
     linkedIncidents,
     discrepancies,
     executionState,

@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
   Eye,
   FileClock,
   FilterX,
   KeyRound,
+  Play,
   RefreshCw,
   Search,
+  ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -250,21 +253,25 @@ export function AuditLogsPage() {
           label="Total Audit Events"
           value={summary.totalEvents}
           hint="All persisted MongoDB audit records"
+          icon={<FileClock className="h-4 w-4" />}
         />
         <StatCard
           label="Approval Events"
           value={summary.approvalEvents}
           hint="Submitted, approved & rejected decisions"
+          icon={<CheckSquare className="h-4 w-4" />}
         />
         <StatCard
           label="Execution Events"
           value={summary.executionEvents}
           hint="Synthetic action successes & failures"
+          icon={<Play className="h-4 w-4" />}
         />
         <StatCard
           label="Security Events"
           value={summary.securityEvents}
           hint="Unauthorized RBAC attempts denied"
+          icon={<ShieldAlert className="h-4 w-4" />}
         />
       </div>
 

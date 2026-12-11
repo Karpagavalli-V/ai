@@ -119,26 +119,26 @@ export function IncidentsPage() {
       )}
 
       {!loading && !error && incidents.length > 0 && (
-        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+        <div className="overflow-hidden rounded-xl border border-border/80 bg-card shadow-card">
           <Table>
             <TableHeader>
-              <TableRow className="bg-muted/40 hover:bg-muted/40">
+              <TableRow className="bg-muted/50 hover:bg-muted/50">
                 <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
                   Incident
                 </TableHead>
-                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
-                  Batch & Product
+                <TableHead className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                  Batch &amp; Product
                 </TableHead>
-                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider">
                   Reported By
                 </TableHead>
-                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider">
                   Severity
                 </TableHead>
-                <TableHead className="px-4 py-3 text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-xs font-semibold uppercase tracking-wider">
                   Status
                 </TableHead>
-                <TableHead className="px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
+                <TableHead className="whitespace-nowrap px-4 py-3 text-right text-xs font-semibold uppercase tracking-wider">
                   Actions
                 </TableHead>
               </TableRow>
@@ -156,7 +156,7 @@ export function IncidentsPage() {
                       {incident.description}
                     </p>
                   </TableCell>
-                  <TableCell className="px-4 py-3">
+                  <TableCell className="whitespace-nowrap px-4 py-3">
                     <Link
                       to={`/batches/${incident.batchId}`}
                       className="font-mono text-xs font-semibold text-primary hover:underline"
@@ -169,16 +169,16 @@ export function IncidentsPage() {
                       </div>
                     )}
                   </TableCell>
-                  <TableCell className="px-4 py-3 text-xs text-muted-foreground">
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">
                     {incident.reportedBy}
                   </TableCell>
-                  <TableCell className="px-4 py-3">
+                  <TableCell className="whitespace-nowrap px-4 py-3">
                     <StatusBadge value={incident.severity} />
                   </TableCell>
-                  <TableCell className="px-4 py-3">
+                  <TableCell className="whitespace-nowrap px-4 py-3">
                     <StatusBadge value={incident.status} />
                   </TableCell>
-                  <TableCell className="px-4 py-3 text-right">
+                  <TableCell className="whitespace-nowrap px-4 py-3 text-right">
                     <div className="flex items-center justify-end gap-2">
                       <Button asChild variant="outline" size="sm">
                         <Link to={`/batches/${incident.batchId}`}>Trace</Link>
