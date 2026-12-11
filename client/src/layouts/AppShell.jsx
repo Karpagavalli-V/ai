@@ -6,6 +6,7 @@ import {
   Boxes,
   CheckSquare,
   FileClock,
+  FileSpreadsheet,
   KeyRound,
   LayoutDashboard,
   Package,
@@ -56,6 +57,7 @@ const NAV_GROUPS = [
     label: 'Govern',
     items: [
       { title: 'Audit Logs', url: '/audit-logs', icon: FileClock },
+      { title: 'Excel & Sheets', url: '/ledger', icon: FileSpreadsheet },
       { title: 'System Status', url: '/settings', icon: Settings },
     ],
   },
@@ -69,6 +71,7 @@ const ROUTE_TITLES = {
   '/investigation': 'Autonomous AI Investigation',
   '/approvals': 'Human-in-the-Loop Approval Center',
   '/audit-logs': 'Agent & Compliance Audit Logs',
+  '/ledger': 'Excel & Google Sheets Governance Ledger',
   '/settings': 'System & Agent Diagnostics',
 };
 

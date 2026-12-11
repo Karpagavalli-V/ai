@@ -8,6 +8,7 @@ import { AuditLogsPage } from './pages/AuditLogsPage.jsx';
 import { BatchDetailPage } from './pages/BatchDetailPage.jsx';
 import { BatchesPage } from './pages/BatchesPage.jsx';
 import { DashboardPage } from './pages/DashboardPage.jsx';
+import { GovernanceLedgerPage } from './pages/GovernanceLedgerPage.jsx';
 import { IncidentsPage } from './pages/IncidentsPage.jsx';
 import { InvestigationPage } from './pages/InvestigationPage.jsx';
 import { LoginPage } from './pages/LoginPage.jsx';
@@ -31,8 +32,10 @@ export default function App() {
             <Route element={<ProtectedRoute />}>
               <Route path="/approvals" element={<ApprovalCenterPage />} />
               <Route path="/audit-logs" element={<AuditLogsPage />} />
+              <Route path="/ledger" element={<GovernanceLedgerPage />} />
             </Route>
             <Route path="/audit" element={<Navigate to="/audit-logs" replace />} />
+            <Route path="/sheets" element={<Navigate to="/ledger" replace />} />
             <Route path="/settings" element={<SystemStatusPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

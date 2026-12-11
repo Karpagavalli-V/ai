@@ -7,6 +7,7 @@ import incidentRoutes from './incidentRoutes.js';
 import investigationRoutes from './investigationRoutes.js';
 import approvalRoutes from './approvalRoutes.js';
 import auditRoutes from './auditRoutes.js';
+import sheetRoutes from './sheetRoutes.js';
 
 const router = Router();
 
@@ -18,5 +19,6 @@ router.use('/incidents', incidentRoutes);
 router.use('/investigations', investigationRoutes);
 router.use('/approvals', approvalRoutes);
 router.use('/audit-logs', auditRoutes);
+router.use('/sheets', sheetRoutes);
 
 export default router;

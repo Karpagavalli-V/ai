@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  FileSpreadsheet,
   History,
   KeyRound,
   Loader2,
@@ -321,6 +322,12 @@ export function ApprovalCenterPage() {
         subtitle="Phase 3 • Review AI recommendations, record explicit human decisions, and execute permitted synthetic actions separately."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link to="/ledger">
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                Excel &amp; Sheets
+              </Link>
+            </Button>
             <Button
               type="button"
               variant="outline"

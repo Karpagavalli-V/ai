@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Eye,
   FileClock,
+  FileSpreadsheet,
   FilterX,
   KeyRound,
   Play,
@@ -221,16 +222,24 @@ export function AuditLogsPage() {
         title="Compliance & Operational Audit Logs"
         subtitle="Phase 4 • Read-only append-only trace of human approval decisions, synthetic executions, and security checks."
         actions={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={loadAuditLogs}
-            disabled={loading}
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh Logs
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link to="/ledger">
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                Excel &amp; Sheets
+              </Link>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={loadAuditLogs}
+              disabled={loading}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh Logs
+            </Button>
+          </div>
         }
       />
 

@@ -6,6 +6,7 @@ import {
   Boxes,
   CheckSquare,
   FileClock,
+  FileSpreadsheet,
   FileWarning,
   Package,
   ShieldAlert,
@@ -133,12 +134,20 @@ export function DashboardPage() {
         title="Overview Dashboard"
         description="Operational overview of sample product catalogs, supply-chain traceability events, compliance documents, and safety incidents in this demonstration workspace."
         actions={
-          <Button asChild size="sm">
-            <Link to="/investigation">
-              <Bot className="h-4 w-4" />
-              Open AI Investigation
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link to="/ledger">
+                <FileSpreadsheet className="h-4 w-4" />
+                Excel &amp; Sheets
+              </Link>
+            </Button>
+            <Button asChild size="sm">
+              <Link to="/investigation">
+                <Bot className="h-4 w-4" />
+                Open AI Investigation
+              </Link>
+            </Button>
+          </div>
         }
       />
 

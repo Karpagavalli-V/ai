@@ -1,4 +1,5 @@
-import { RefreshCw, Server } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { FileSpreadsheet, RefreshCw, Server } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '../components/common/StatusBadge.jsx';
 import { PageHeader, Panel } from '../components/common/UiStates.jsx';
@@ -14,10 +15,18 @@ export function SystemStatusPage() {
         title="System & Agent Diagnostics"
         description="Read-only runtime telemetry from GET /api/health showing active Express, MongoDB Atlas, and OpenRouter model configuration."
         actions={
-          <Button variant="outline" size="sm" onClick={refreshHealth}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh Health
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link to="/ledger">
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                Excel &amp; Sheets
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" onClick={refreshHealth}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh Health
+            </Button>
+          </div>
         }
       />
 

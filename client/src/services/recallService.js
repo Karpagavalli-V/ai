@@ -142,3 +142,37 @@ export async function fetchAuditLogById(auditId) {
   const response = await apiClient.get(`/audit-logs/${encodeURIComponent(auditId)}`);
   return response.data.data;
 }
+
+export async function fetchGovernanceWorkbook() {
+  const response = await apiClient.get('/sheets/workbook');
+  return response.data.data;
+}
+
+export async function downloadGovernanceTabCsv(tabName = 'Overview') {
+  const response = await apiClient.get('/sheets/export.csv', {
+    params: { tab: tabName },
+    responseType: 'blob',
+  });
+
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  const fileName = `RecallPilot_${String(tabName).replace(/[^A-Za-z0-9_-]/g, '_')}_${dateStamp}.csv`;
+  const blobUrl = window.URL.createObjectURL(new Blob([response.data], { type: 'text/csv;charset=utf-8;' }));
+
+  try {
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.setAttribute('download', fileName);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    window.URL.revokeObjectURL(blobUrl);
+  }
+
+  return fileName;
+}
+
+export async function syncGovernanceWebhook() {
+  const response = await apiClient.post('/sheets/sync');
+  return response.data;
+}

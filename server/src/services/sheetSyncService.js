@@ -10,6 +10,20 @@ import {
   SupplyChainEvent,
 } from '../models/index.js';
 
+export const GOVERNANCE_SHEET_TAB_NAMES = Object.freeze([
+  'Overview',
+  'Products',
+  'Batches',
+  'Incidents',
+  'Investigations',
+  'Approvals',
+  'Audit_Logs',
+  'Documents',
+  'SupplyChain_Events',
+]);
+
+export const DEFAULT_DEMO_SPREADSHEET_ID = '162z5gboVCDH2i6O1uNypUf5BbVIDbXajoF1mYrK09GY';
+
 function formatIsoTimestamp(value) {
   if (!value) return '';
   const date = value instanceof Date ? value : new Date(value);
@@ -91,7 +105,55 @@ export async function buildGovernanceWorkbook({
 
   const productNameById = new Map(products.map((p) => [p.productId, p.productName]));
 
-  const overviewRows = [
+  const quarantinedOrHoldBatches = batches.filter((b) =>
+    ['QUARANTINED', 'HOLD'].includes(b.currentStatus)
+  ).length;
+  const underInvestigationBatches = batches.filter(
+    (b) => b.currentStatus === 'UNDER_INVESTIGATION'
+  ).length;
+  const activeReleasedBatches = batches.filter((b) =>
+    ['RELEASED', 'DISTRIBUTED', 'IN_TRANSIT'].includes(b.currentStatus)
+  ).length;
+  const activeIncidents = incidents.filter((i) =>
+    ['OPEN', 'INVESTIGATING', 'PENDING_APPROVAL'].includes(i.status)
+  ).length;
+  const completedInvestigations = investigations.filter(
+    (inv) => inv.agentStatus === 'COMPLETED'
+  ).length;
+  const failedInvestigations = investigations.filter((inv) =>
+    ['FAILED', 'INSUFFICIENT_EVIDENCE'].includes(inv.agentStatus)
+  ).length;
+  const pendingApprovals = approvals.filter((a) => a.status === 'PENDING').length;
+  const approvedApprovals = approvals.filter((a) => a.status === 'APPROVED').length;
+  const executedApprovals = approvals.filter((a) => a.status === 'EXECUTED').length;
+  const rejectedApprovals = approvals.filter((a) => a.status === 'REJECTED').length;
+  const failedApprovals = approvals.filter((a) => a.status === 'EXECUTION_FAILED').length;
+  const missingDocs = documents.filter((d) => d.verificationStatus === 'MISSING').length;
+  const discrepancyDocs = documents.filter((d) => d.verificationStatus === 'DISCREPANCY').length;
+
+  const metricSpecs = [
+    ['Registry', 'Total Products', '=COUNTA(Products!A2:A)', products.length, 'Products!A2:A', 'Product catalog (read-only demo registry)'],
+    ['Registry', 'Total Batches', '=COUNTA(Batches!A2:A)', batches.length, 'Batches!A2:A', 'Production lots tracked across facilities'],
+    ['Batches', 'Batches QUARANTINED / HOLD', '=COUNTIF(Batches!G2:G, "QUARANTINED") + COUNTIF(Batches!G2:G, "HOLD")', quarantinedOrHoldBatches, 'Batches!G2:G', 'Quarantined or held pending QA review'],
+    ['Batches', 'Batches UNDER_INVESTIGATION', '=COUNTIF(Batches!G2:G, "UNDER_INVESTIGATION")', underInvestigationBatches, 'Batches!G2:G', 'Active traceability & compliance checks'],
+    ['Batches', 'Batches RELEASED / DISTRIBUTED / IN_TRANSIT', '=COUNTIF(Batches!G2:G, "RELEASED") + COUNTIF(Batches!G2:G, "DISTRIBUTED") + COUNTIF(Batches!G2:G, "IN_TRANSIT")', activeReleasedBatches, 'Batches!G2:G', 'Active / released logistics batches'],
+    ['Incidents', 'Total Incidents', '=COUNTA(Incidents!A2:A)', incidents.length, 'Incidents!A2:A', 'Safety, quality, and transit incident tickets'],
+    ['Incidents', 'Active Incidents (OPEN / INVESTIGATING / PENDING_APPROVAL)', '=COUNTIF(Incidents!E2:E, "OPEN") + COUNTIF(Incidents!E2:E, "INVESTIGATING") + COUNTIF(Incidents!E2:E, "PENDING_APPROVAL")', activeIncidents, 'Incidents!E2:E', 'Unclosed safety/quality incidents'],
+    ['Investigations', 'Total Investigations', '=COUNTA(Investigations!A2:A)', investigations.length, 'Investigations!A2:A', 'Autonomous + deterministic investigation runs'],
+    ['Investigations', 'Completed Investigations', '=COUNTIF(Investigations!E2:E, "COMPLETED")', completedInvestigations, 'Investigations!E2:E', 'Evidence-backed investigation reports ready'],
+    ['Investigations', 'Failed / Insufficient Evidence Runs', '=COUNTIF(Investigations!E2:E, "FAILED") + COUNTIF(Investigations!E2:E, "INSUFFICIENT_EVIDENCE")', failedInvestigations, 'Investigations!E2:E', 'Rate-limited or incomplete investigation runs'],
+    ['Approvals', 'Pending Human Approvals', '=COUNTIF(Approvals!H2:H, "PENDING")', pendingApprovals, 'Approvals!H2:H', 'Awaiting QA Approver review in Approval Center'],
+    ['Approvals', 'Approved (Ready to Execute)', '=COUNTIF(Approvals!H2:H, "APPROVED")', approvedApprovals, 'Approvals!H2:H', 'Human-approved requests awaiting explicit execution'],
+    ['Approvals', 'Executed Actions', '=COUNTIF(Approvals!H2:H, "EXECUTED")', executedApprovals, 'Approvals!H2:H', 'Explicitly executed permitted synthetic actions'],
+    ['Approvals', 'Rejected Requests', '=COUNTIF(Approvals!H2:H, "REJECTED")', rejectedApprovals, 'Approvals!H2:H', 'Rejected by QA Approver with mandatory rationale'],
+    ['Approvals', 'Failed Executions', '=COUNTIF(Approvals!H2:H, "EXECUTION_FAILED")', failedApprovals, 'Approvals!H2:H', 'Halted/failed synthetic executions (auditable)'],
+    ['Documents', 'Documents MISSING', '=COUNTIF(Documents!E2:E, "MISSING")', missingDocs, 'Documents!E2:E', 'Verification gap only (NOT proof of contamination)'],
+    ['Documents', 'Documents DISCREPANCY', '=COUNTIF(Documents!E2:E, "DISCREPANCY")', discrepancyDocs, 'Documents!E2:E', 'Quantity or certificate mismatches flagged'],
+    ['Governance', 'Audit Log Events', '=COUNTA(Audit_Logs!A2:A)', auditLogs.length, 'Audit_Logs!A2:A', 'Append-only application audit trail events'],
+    ['Traceability', 'Supply-Chain Events', '=COUNTA(SupplyChain_Events!A2:A)', events.length, 'SupplyChain_Events!A2:A', 'Manufacturing, warehouse, shipment, retail events'],
+  ];
+
+  const overviewBannerRows = [
     ['RecallPilot AI — Live Governance & Recall Ledger', '', '', '', ''],
     [
       `Source: MongoDB Atlas (recallpilot) | Synced At (UTC): ${syncedAtIso} | Mode: One-Way Governance Mirror`,
@@ -102,61 +164,9 @@ export async function buildGovernanceWorkbook({
     ],
     ['', '', '', '', ''],
     ['Category', 'Governance Metric', 'Live Count', 'Source Range', 'Human Reviewer Note'],
-    ['Registry', 'Total Products', '=COUNTA(Products!A2:A)', 'Products!A2:A', 'Product catalog (read-only demo registry)'],
-    ['Registry', 'Total Batches', '=COUNTA(Batches!A2:A)', 'Batches!A2:A', 'Production lots tracked across facilities'],
-    [
-      'Batches',
-      'Batches QUARANTINED / HOLD',
-      '=COUNTIF(Batches!G2:G, "QUARANTINED") + COUNTIF(Batches!G2:G, "HOLD")',
-      'Batches!G2:G',
-      'Quarantined or held pending QA review',
-    ],
-    [
-      'Batches',
-      'Batches UNDER_INVESTIGATION',
-      '=COUNTIF(Batches!G2:G, "UNDER_INVESTIGATION")',
-      'Batches!G2:G',
-      'Active traceability & compliance checks',
-    ],
-    [
-      'Batches',
-      'Batches RELEASED / DISTRIBUTED / IN_TRANSIT',
-      '=COUNTIF(Batches!G2:G, "RELEASED") + COUNTIF(Batches!G2:G, "DISTRIBUTED") + COUNTIF(Batches!G2:G, "IN_TRANSIT")',
-      'Batches!G2:G',
-      'Active / released logistics batches',
-    ],
-    ['Incidents', 'Total Incidents', '=COUNTA(Incidents!A2:A)', 'Incidents!A2:A', 'Safety, quality, and transit incident tickets'],
-    [
-      'Incidents',
-      'Active Incidents (OPEN / INVESTIGATING / PENDING_APPROVAL)',
-      '=COUNTIF(Incidents!E2:E, "OPEN") + COUNTIF(Incidents!E2:E, "INVESTIGATING") + COUNTIF(Incidents!E2:E, "PENDING_APPROVAL")',
-      'Incidents!E2:E',
-      'Unclosed safety/quality incidents',
-    ],
-    ['Investigations', 'Total Investigations', '=COUNTA(Investigations!A2:A)', 'Investigations!A2:A', 'Autonomous + deterministic investigation runs'],
-    [
-      'Investigations',
-      'Completed Investigations',
-      '=COUNTIF(Investigations!E2:E, "COMPLETED")',
-      'Investigations!E2:E',
-      'Evidence-backed investigation reports ready',
-    ],
-    [
-      'Investigations',
-      'Failed / Insufficient Evidence Runs',
-      '=COUNTIF(Investigations!E2:E, "FAILED") + COUNTIF(Investigations!E2:E, "INSUFFICIENT_EVIDENCE")',
-      'Investigations!E2:E',
-      'Rate-limited or incomplete investigation runs',
-    ],
-    ['Approvals', 'Pending Human Approvals', '=COUNTIF(Approvals!H2:H, "PENDING")', 'Approvals!H2:H', 'Awaiting QA Approver review in Approval Center'],
-    ['Approvals', 'Approved (Ready to Execute)', '=COUNTIF(Approvals!H2:H, "APPROVED")', 'Approvals!H2:H', 'Human-approved requests awaiting explicit execution'],
-    ['Approvals', 'Executed Actions', '=COUNTIF(Approvals!H2:H, "EXECUTED")', 'Approvals!H2:H', 'Explicitly executed permitted synthetic actions'],
-    ['Approvals', 'Rejected Requests', '=COUNTIF(Approvals!H2:H, "REJECTED")', 'Approvals!H2:H', 'Rejected by QA Approver with mandatory rationale'],
-    ['Approvals', 'Failed Executions', '=COUNTIF(Approvals!H2:H, "EXECUTION_FAILED")', 'Approvals!H2:H', 'Halted/failed synthetic executions (auditable)'],
-    ['Documents', 'Documents MISSING', '=COUNTIF(Documents!E2:E, "MISSING")', 'Documents!E2:E', 'Verification gap only (NOT proof of contamination)'],
-    ['Documents', 'Documents DISCREPANCY', '=COUNTIF(Documents!E2:E, "DISCREPANCY")', 'Documents!E2:E', 'Quantity or certificate mismatches flagged'],
-    ['Governance', 'Audit Log Events', '=COUNTA(Audit_Logs!A2:A)', 'Audit_Logs!A2:A', 'Append-only application audit trail events'],
-    ['Traceability', 'Supply-Chain Events', '=COUNTA(SupplyChain_Events!A2:A)', 'SupplyChain_Events!A2:A', 'Manufacturing, warehouse, shipment, retail events'],
+  ];
+
+  const overviewFooterRows = [
     ['', '', '', '', ''],
     ['SAFETY & GOVERNANCE ARCHITECTURE', '', '', '', ''],
     [
@@ -180,6 +190,18 @@ export async function buildGovernanceWorkbook({
       'Investigations & Documents',
       'Missing lab/QC records are flagged strictly as documentation gaps pending verification',
     ],
+  ];
+
+  const overviewRows = [
+    ...overviewBannerRows,
+    ...metricSpecs.map(([cat, metric, formula, _val, range, note]) => [cat, metric, formula, range, note]),
+    ...overviewFooterRows,
+  ];
+
+  const overviewDisplayRows = [
+    ...overviewBannerRows,
+    ...metricSpecs.map(([cat, metric, _formula, val, range, note]) => [cat, metric, val, range, note]),
+    ...overviewFooterRows,
   ];
 
   const productsRows = [
@@ -373,15 +395,15 @@ export async function buildGovernanceWorkbook({
   ];
 
   const tabs = [
-    { name: 'Overview', rows: overviewRows, valueInput: 'USER_ENTERED' },
-    { name: 'Products', rows: productsRows, valueInput: 'RAW' },
-    { name: 'Batches', rows: batchesRows, valueInput: 'RAW' },
-    { name: 'Incidents', rows: incidentsRows, valueInput: 'RAW' },
-    { name: 'Investigations', rows: investigationsRows, valueInput: 'RAW' },
-    { name: 'Approvals', rows: approvalsRows, valueInput: 'RAW' },
-    { name: 'Audit_Logs', rows: auditLogsRows, valueInput: 'RAW' },
-    { name: 'Documents', rows: documentsRows, valueInput: 'RAW' },
-    { name: 'SupplyChain_Events', rows: eventsRows, valueInput: 'RAW' },
+    { name: 'Overview', rows: overviewRows, displayRows: overviewDisplayRows, valueInput: 'USER_ENTERED' },
+    { name: 'Products', rows: productsRows, displayRows: productsRows, valueInput: 'RAW' },
+    { name: 'Batches', rows: batchesRows, displayRows: batchesRows, valueInput: 'RAW' },
+    { name: 'Incidents', rows: incidentsRows, displayRows: incidentsRows, valueInput: 'RAW' },
+    { name: 'Investigations', rows: investigationsRows, displayRows: investigationsRows, valueInput: 'RAW' },
+    { name: 'Approvals', rows: approvalsRows, displayRows: approvalsRows, valueInput: 'RAW' },
+    { name: 'Audit_Logs', rows: auditLogsRows, displayRows: auditLogsRows, valueInput: 'RAW' },
+    { name: 'Documents', rows: documentsRows, displayRows: documentsRows, valueInput: 'RAW' },
+    { name: 'SupplyChain_Events', rows: eventsRows, displayRows: eventsRows, valueInput: 'RAW' },
   ];
 
   const batchOps = [];
@@ -414,9 +436,69 @@ export async function buildGovernanceWorkbook({
       auditLogs: auditLogs.length,
       documents: documents.length,
       events: events.length,
+      quarantinedOrHoldBatches,
+      underInvestigationBatches,
+      activeReleasedBatches,
+      activeIncidents,
+      completedInvestigations,
+      failedInvestigations,
+      pendingApprovals,
+      approvedApprovals,
+      executedApprovals,
+      rejectedApprovals,
+      failedApprovals,
+      missingDocs,
+      discrepancyDocs,
     },
     tabs,
     batchOps,
+  };
+}
+
+function escapeCsvCell(value, { neutralizeFormulas = true } = {}) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? String(value) : '';
+  }
+
+  let text = String(value);
+  if (neutralizeFormulas && /^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) {
+    text = `'${text}`;
+  }
+
+  if (/[",\r\n]/.test(text)) {
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+  return text;
+}
+
+/**
+ * Serialize a governance tab into UTF-8 BOM RFC-4180 CSV so Microsoft Excel opens IDs,
+ * timestamps, and commas cleanly with zero warning dialogs.
+ */
+export function workbookTabToCsv(tab, { preferDisplay = true } = {}) {
+  const sourceRows = preferDisplay && Array.isArray(tab?.displayRows) ? tab.displayRows : tab?.rows || [];
+  const csvLines = sourceRows.map((row) =>
+    row.map((cell) => escapeCsvCell(cell, { neutralizeFormulas: preferDisplay })).join(',')
+  );
+  return `\uFEFF${csvLines.join('\r\n')}\r\n`;
+}
+
+/**
+ * Return non-secret metadata about the linked Google Sheet and webhook sync status.
+ */
+export function getSheetIntegrationStatus({ envOverride = null } = {}) {
+  const env = envOverride || getEnv();
+  const configuredId = String(env.GOOGLE_SHEETS_ID || '').trim();
+  const spreadsheetId = configuredId || DEFAULT_DEMO_SPREADSHEET_ID;
+  const webhookConfigured = Boolean(String(env.GOOGLE_SHEETS_WEBHOOK_URL || '').trim());
+
+  return {
+    spreadsheetId,
+    spreadsheetUrl: spreadsheetId ? `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit` : null,
+    usingDefaultDemoSheet: !configuredId,
+    webhookConfigured,
+    syncMode: webhookConfigured ? 'REALTIME_WEBHOOK_ACTIVE' : 'ONE_WAY_MANUAL_OR_CLI',
   };
 }
 
