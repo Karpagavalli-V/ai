@@ -10,6 +10,24 @@ export const INVESTIGATION_STATUSES = [
   'TIMED_OUT',
 ];
 
+export const INVESTIGATION_DECISION_STATUSES = [
+  'NOT_SUBMITTED',
+  'PENDING_APPROVAL',
+  'APPROVED',
+  'REJECTED',
+  'EXECUTED',
+  'EXECUTION_FAILED',
+];
+
+const humanDecisionActorSchema = new mongoose.Schema(
+  {
+    actorId: { type: String, trim: true, required: true },
+    actorName: { type: String, trim: true, required: true },
+    actorRole: { type: String, trim: true, required: true },
+  },
+  { _id: false }
+);
+
 const toolCallRecordSchema = new mongoose.Schema(
   {
     callId: { type: String, required: true },
@@ -98,6 +116,34 @@ const investigationSchema = new mongoose.Schema(
       },
       default: 'PENDING',
       index: true,
+    },
+    humanDecisionStatus: {
+      type: String,
+      enum: {
+        values: INVESTIGATION_DECISION_STATUSES,
+        message: 'humanDecisionStatus `{VALUE}` is not valid',
+      },
+      default: 'NOT_SUBMITTED',
+      index: true,
+    },
+    latestApprovalId: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    humanDecisionAt: {
+      type: Date,
+      default: null,
+    },
+    humanDecisionBy: {
+      type: humanDecisionActorSchema,
+      default: null,
+    },
+    humanDecisionSummary: {
+      type: String,
+      trim: true,
+      default: '',
+      maxlength: 500,
     },
     model: {
       type: String,

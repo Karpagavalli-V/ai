@@ -574,8 +574,14 @@ export function InvestigationPage() {
                           <span>{inv.toolCalls?.length || 0} tools</span>
                         </div>
                       </div>
-                      <div className="mt-0.5 text-[11px] text-muted-foreground">
-                        {formatDateTime(inv.startedAt || inv.createdAt)}
+                      <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <span>{formatDateTime(inv.startedAt || inv.createdAt)}</span>
+                        {inv.humanDecisionStatus && inv.humanDecisionStatus !== 'NOT_SUBMITTED' && (
+                          <StatusBadge
+                            value={inv.humanDecisionStatus}
+                            className="px-1.5 py-0 text-[10px]"
+                          />
+                        )}
                       </div>
                     </button>
                   );
@@ -611,6 +617,9 @@ export function InvestigationPage() {
                         {activeInvestigation.investigationId}
                       </h2>
                       <StatusBadge value={activeInvestigation.agentStatus} />
+                      <StatusBadge
+                        value={activeInvestigation.humanDecisionStatus || 'NOT_SUBMITTED'}
+                      />
                       <span
                         className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
                           isOfflineDeterministicRun(activeInvestigation)
@@ -678,6 +687,33 @@ export function InvestigationPage() {
                     </span>
                   </div>
                 )}
+
+                {activeInvestigation.humanDecisionStatus &&
+                  activeInvestigation.humanDecisionStatus !== 'NOT_SUBMITTED' && (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        <span>Human Decision:</span>
+                        <StatusBadge value={activeInvestigation.humanDecisionStatus} />
+                        {activeInvestigation.latestApprovalId && (
+                          <Link
+                            to={`/approvals?id=${encodeURIComponent(activeInvestigation.latestApprovalId)}`}
+                            className="font-mono font-medium text-primary hover:underline"
+                          >
+                            {activeInvestigation.latestApprovalId}
+                          </Link>
+                        )}
+                      </span>
+                      {activeInvestigation.humanDecisionBy?.actorName && (
+                        <span>
+                          Decision Maker:{' '}
+                          <span className="font-medium text-foreground">
+                            {activeInvestigation.humanDecisionBy.actorName} (
+                            {activeInvestigation.humanDecisionBy.actorRole})
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                 {hasOpenRouterQuotaError(activeInvestigation) &&
                   !isOfflineDeterministicRun(activeInvestigation) && (
@@ -833,7 +869,9 @@ export function InvestigationPage() {
         investigation={activeInvestigation}
         recommendation={selectedRecommendation}
         recommendationIndex={selectedRecommendationIndex}
-        onSubmitted={() => refetchApprovals()}
+        onSubmitted={() =>
+          Promise.all([refetchApprovals(), refetchDetail(), refetchCatalog()])
+        }
       />
     </div>
   );

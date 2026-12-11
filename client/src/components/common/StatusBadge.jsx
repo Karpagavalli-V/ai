@@ -51,6 +51,7 @@ const BADGE_STYLES = {
   UNKNOWN: 'bg-muted text-muted-foreground border-border',
 
   // Phase 3 Approval & RBAC statuses
+  NOT_SUBMITTED: 'bg-muted text-muted-foreground border-border',
   APPROVED: 'bg-info/15 text-info border-info/30',
   EXECUTED: 'bg-success/15 text-success border-success/30',
   EXECUTION_FAILED: 'bg-destructive/15 text-destructive border-destructive/40',

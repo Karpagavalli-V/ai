@@ -9,11 +9,23 @@ export async function startInvestigation(payload = {}) {
   });
 }
 
-export async function listInvestigations({ status, batchId, incidentId } = {}) {
+export async function listInvestigations({ status, humanDecisionStatus, batchId, incidentId } = {}) {
   const filter = {};
 
   if (status && status !== 'ALL') {
     filter.agentStatus = status.trim().toUpperCase();
+  }
+  if (humanDecisionStatus && humanDecisionStatus !== 'ALL') {
+    const normalizedDecision = humanDecisionStatus.trim().toUpperCase();
+    if (normalizedDecision === 'NOT_SUBMITTED') {
+      filter.$or = [
+        { humanDecisionStatus: 'NOT_SUBMITTED' },
+        { humanDecisionStatus: { $exists: false } },
+        { humanDecisionStatus: null },
+      ];
+    } else {
+      filter.humanDecisionStatus = normalizedDecision;
+    }
   }
   if (batchId && batchId.trim()) {
     filter.batchId = batchId.trim().toUpperCase();

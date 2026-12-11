@@ -17,8 +17,13 @@ export const postInvestigation = asyncHandler(async (req, res) => {
 });
 
 export const getInvestigations = asyncHandler(async (req, res) => {
-  const { status, batchId, incidentId } = req.query;
-  const investigations = await listInvestigations({ status, batchId, incidentId });
+  const { status, humanDecisionStatus, batchId, incidentId } = req.query;
+  const investigations = await listInvestigations({
+    status,
+    humanDecisionStatus,
+    batchId,
+    incidentId,
+  });
 
   res.status(200).json({
     success: true,

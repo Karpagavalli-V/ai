@@ -7,7 +7,7 @@ import {
   postResumeInvestigation,
 } from '../controllers/investigationController.js';
 import { validateRequest } from '../middleware/validateRequest.js';
-import { INVESTIGATION_STATUSES } from '../models/index.js';
+import { INVESTIGATION_DECISION_STATUSES, INVESTIGATION_STATUSES } from '../models/index.js';
 
 const router = Router();
 
@@ -28,6 +28,7 @@ const createInvestigationBodySchema = z
 
 const listInvestigationsQuerySchema = z.object({
   status: z.enum(['ALL', ...INVESTIGATION_STATUSES]).optional(),
+  humanDecisionStatus: z.enum(['ALL', ...INVESTIGATION_DECISION_STATUSES]).optional(),
   batchId: z.string().trim().max(64).optional(),
   incidentId: z.string().trim().max(64).optional(),
 });

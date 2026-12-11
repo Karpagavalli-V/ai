@@ -24,6 +24,96 @@ function actorSnapshot(actor) {
   };
 }
 
+function toDecisionActor(actorLike) {
+  if (!actorLike) return null;
+  const actorId = actorLike.actorId;
+  const actorName = actorLike.actorName || actorLike.name;
+  const actorRole = actorLike.actorRole || actorLike.role;
+  if (!actorId || !actorName || !actorRole) return null;
+  return { actorId, actorName, actorRole };
+}
+
+export function resolveAggregateInvestigationDecisionStatus(approvals = []) {
+  if (!Array.isArray(approvals) || approvals.length === 0) {
+    return 'NOT_SUBMITTED';
+  }
+  const statuses = new Set(approvals.map((item) => item?.status).filter(Boolean));
+  if (statuses.has('EXECUTED')) return 'EXECUTED';
+  if (statuses.has('APPROVED')) return 'APPROVED';
+  if (statuses.has('PENDING')) return 'PENDING_APPROVAL';
+  if (statuses.has('EXECUTION_FAILED')) return 'EXECUTION_FAILED';
+  if (statuses.has('REJECTED')) return 'REJECTED';
+  return 'NOT_SUBMITTED';
+}
+
+function approvalMatchesDecisionState(approvalStatus, aggregateStatus) {
+  if (aggregateStatus === 'PENDING_APPROVAL') return approvalStatus === 'PENDING';
+  return approvalStatus === aggregateStatus;
+}
+
+export async function syncInvestigationDecisionStatus({
+  investigationId,
+  triggeredApproval = null,
+  actor = null,
+  summary = '',
+} = {}) {
+  if (!investigationId) return null;
+
+  const linkedApprovals = await ApprovalRequest.find({ investigationId })
+    .sort({ updatedAt: -1, requestedAt: -1 })
+    .lean();
+
+  const aggregateStatus = resolveAggregateInvestigationDecisionStatus(linkedApprovals);
+  const matchingTriggered =
+    triggeredApproval &&
+    approvalMatchesDecisionState(triggeredApproval.status, aggregateStatus)
+      ? triggeredApproval
+      : null;
+  const representative =
+    matchingTriggered ||
+    linkedApprovals.find((item) => approvalMatchesDecisionState(item.status, aggregateStatus)) ||
+    triggeredApproval ||
+    linkedApprovals[0] ||
+    null;
+
+  let humanDecisionAt = null;
+  let humanDecisionBy = null;
+  let humanDecisionSummary = '';
+
+  if (aggregateStatus === 'PENDING_APPROVAL') {
+    humanDecisionSummary = 'Pending QA Approver decision';
+  } else if (aggregateStatus !== 'NOT_SUBMITTED' && representative) {
+    const useExecuted =
+      aggregateStatus === 'EXECUTED' || aggregateStatus === 'EXECUTION_FAILED';
+    humanDecisionAt =
+      (useExecuted ? representative.executedAt : representative.decisionAt) || new Date();
+    humanDecisionBy =
+      toDecisionActor(useExecuted ? representative.executedBy : representative.decisionBy) ||
+      (triggeredApproval?.approvalId === representative.approvalId ? toDecisionActor(actor) : null);
+    const rawSummary =
+      (triggeredApproval?.approvalId === representative.approvalId && summary) ||
+      (useExecuted ? representative.executionResult?.summary : '') ||
+      representative.rejectionReason ||
+      representative.decisionNotes ||
+      `Status synchronized to ${aggregateStatus}`;
+    humanDecisionSummary = String(rawSummary).trim().slice(0, 500);
+  }
+
+  return Investigation.findOneAndUpdate(
+    { investigationId },
+    {
+      $set: {
+        humanDecisionStatus: aggregateStatus,
+        latestApprovalId: representative?.approvalId || null,
+        humanDecisionAt,
+        humanDecisionBy,
+        humanDecisionSummary,
+      },
+    },
+    { new: true }
+  ).lean();
+}
+
 function normalizeText(value) {
   return String(value || '')
     .trim()
@@ -252,6 +342,14 @@ export async function createApprovalRequest({ payload, actor }) {
     }
   }
 
+  const createdObj = created.toObject();
+  const syncedInvestigation = await syncInvestigationDecisionStatus({
+    investigationId: createdObj.investigationId,
+    triggeredApproval: createdObj,
+    actor,
+    summary: 'Recommendation submitted for human review',
+  });
+
   await recordAuditEvent({
     category: 'APPROVAL',
     eventType: 'APPROVAL_REQUESTED',
@@ -267,10 +365,11 @@ export async function createApprovalRequest({ payload, actor }) {
       actionType: created.actionType,
       riskLevel: created.riskLevel,
       evidenceReferences: created.evidenceReferences,
+      investigationDecisionStatus: syncedInvestigation?.humanDecisionStatus || 'PENDING_APPROVAL',
     },
   });
 
-  return created.toObject();
+  return createdObj;
 }
 
 export async function listApprovals({
@@ -357,6 +456,13 @@ export async function approveRequest({ approvalId, actor, notes = '' }) {
     );
   }
 
+  const syncedInvestigation = await syncInvestigationDecisionStatus({
+    investigationId: updated.investigationId,
+    triggeredApproval: updated,
+    actor,
+    summary: trimmedNotes || `Approved ${updated.actionType} by ${actorSnap.actorName}`,
+  });
+
   await recordAuditEvent({
     category: 'APPROVAL',
     eventType: 'APPROVAL_APPROVED',
@@ -371,6 +477,7 @@ export async function approveRequest({ approvalId, actor, notes = '' }) {
     metadata: {
       decisionNotes: trimmedNotes,
       evidenceReferences: updated.evidenceReferences,
+      investigationDecisionStatus: syncedInvestigation?.humanDecisionStatus || 'APPROVED',
     },
   });
 
@@ -432,6 +539,13 @@ export async function rejectRequest({ approvalId, actor, reason }) {
     );
   }
 
+  const syncedInvestigation = await syncInvestigationDecisionStatus({
+    investigationId: updated.investigationId,
+    triggeredApproval: updated,
+    actor,
+    summary: trimmedReason,
+  });
+
   await recordAuditEvent({
     category: 'APPROVAL',
     eventType: 'APPROVAL_REJECTED',
@@ -445,6 +559,7 @@ export async function rejectRequest({ approvalId, actor, reason }) {
     summary: `Approval request ${updated.approvalId} (${updated.actionType}) rejected by ${actorSnap.actorName}: ${trimmedReason}`,
     metadata: {
       rejectionReason: trimmedReason,
+      investigationDecisionStatus: syncedInvestigation?.humanDecisionStatus || 'REJECTED',
     },
   });
 
@@ -522,6 +637,13 @@ export async function executeApprovedRequest({ approvalId, actor, executor = exe
       { new: true }
     ).lean();
 
+    const syncedInvestigation = await syncInvestigationDecisionStatus({
+      investigationId: updated.investigationId,
+      triggeredApproval: updated,
+      actor,
+      summary: executionResult.summary,
+    });
+
     await recordAuditEvent({
       category: 'ACTION_EXECUTION',
       eventType: 'APPROVAL_EXECUTED',
@@ -536,6 +658,7 @@ export async function executeApprovedRequest({ approvalId, actor, executor = exe
       metadata: {
         actionType: updated.actionType,
         executionResult,
+        investigationDecisionStatus: syncedInvestigation?.humanDecisionStatus || 'EXECUTED',
       },
     });
 
@@ -552,7 +675,7 @@ export async function executeApprovedRequest({ approvalId, actor, executor = exe
       errorMessage: error.message,
     };
 
-    await ApprovalRequest.findOneAndUpdate(
+    const failedUpdated = await ApprovalRequest.findOneAndUpdate(
       { approvalId, status: 'APPROVED' },
       {
         $set: {
@@ -574,8 +697,16 @@ export async function executeApprovedRequest({ approvalId, actor, executor = exe
             timestamp: completedAt,
           },
         },
-      }
-    );
+      },
+      { new: true }
+    ).lean();
+
+    const syncedInvestigation = await syncInvestigationDecisionStatus({
+      investigationId: locked.investigationId,
+      triggeredApproval: failedUpdated,
+      actor,
+      summary: failureResult.summary,
+    });
 
     await recordAuditEvent({
       category: 'ACTION_EXECUTION',
@@ -592,6 +723,7 @@ export async function executeApprovedRequest({ approvalId, actor, executor = exe
         actionType: locked.actionType,
         errorCode: failureResult.errorCode,
         errorMessage: failureResult.errorMessage,
+        investigationDecisionStatus: syncedInvestigation?.humanDecisionStatus || 'EXECUTION_FAILED',
       },
     });
 

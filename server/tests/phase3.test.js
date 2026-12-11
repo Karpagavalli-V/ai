@@ -15,6 +15,7 @@ import {
   Document,
   Incident,
   Investigation,
+  Product,
   SupplyChainEvent,
 } from '../src/models/index.js';
 import { seedDatabase } from '../src/seed/seed.js';
@@ -635,5 +636,307 @@ describe('RecallPilot AI Phase 3: Human Approval Center & Controlled Execution (
     }).lean();
     assert.ok(failAudit);
     assert.equal(failAudit.outcome, 'FAILED');
+  });
+
+  it('synchronizes Investigation.humanDecisionStatus across NOT_SUBMITTED -> PENDING_APPROVAL -> APPROVED -> EXECUTED without mutating Batch on approve alone or touching Products', async () => {
+    const productsBefore = await Product.find({}).sort({ productId: 1 }).lean();
+    const seededInv = await seedFixtureInvestigation('INVG-SYNC-001', 'HNY-2026-112');
+    assert.equal(seededInv.humanDecisionStatus, 'NOT_SUBMITTED');
+
+    // Filter test for NOT_SUBMITTED (plus legacy doc without humanDecisionStatus)
+    await seedFixtureInvestigation('INVG-SYNC-LEGACY', 'DRY-2026-409');
+    await Investigation.collection.updateOne(
+      { investigationId: 'INVG-SYNC-LEGACY' },
+      { $unset: { humanDecisionStatus: '' } }
+    );
+    const notSubmittedList = await apiRequest('/investigations?humanDecisionStatus=NOT_SUBMITTED');
+    assert.equal(notSubmittedList.status, 200);
+    assert.ok(
+      notSubmittedList.body.data.some((i) => i.investigationId === 'INVG-SYNC-001')
+    );
+    assert.ok(
+      notSubmittedList.body.data.some((i) => i.investigationId === 'INVG-SYNC-LEGACY')
+    );
+
+    const beforeInv = await Investigation.findOne({ investigationId: 'INVG-SYNC-001' }).lean();
+    const batchBefore = await Batch.findOne({ batchId: 'HNY-2026-112' }).lean();
+    assert.equal(batchBefore.currentStatus, 'RELEASED');
+
+    // 1. Submit PLACE_BATCH_HOLD recommendation -> PENDING_APPROVAL
+    const createRes = await apiRequest('/approvals', {
+      method: 'POST',
+      token: analystSession.token,
+      body: {
+        investigationId: 'INVG-SYNC-001',
+        recommendationTitle: 'Place batch HNY-2026-112 on administrative hold',
+        actionType: 'PLACE_BATCH_HOLD',
+        riskLevel: 'HIGH',
+      },
+    });
+    assert.equal(createRes.status, 201);
+    const approvalId = createRes.body.data.approvalId;
+
+    const afterSubmitInv = await Investigation.findOne({ investigationId: 'INVG-SYNC-001' }).lean();
+    assert.equal(afterSubmitInv.humanDecisionStatus, 'PENDING_APPROVAL');
+    assert.equal(afterSubmitInv.latestApprovalId, approvalId);
+    assert.equal(afterSubmitInv.agentStatus, 'COMPLETED');
+    assert.equal(afterSubmitInv.humanDecisionBy, null);
+    assert.deepEqual(afterSubmitInv.finalReport, beforeInv.finalReport);
+
+    // Batch status must remain untouched upon submission
+    const batchAfterSubmit = await Batch.findOne({ batchId: 'HNY-2026-112' }).lean();
+    assert.equal(batchAfterSubmit.currentStatus, 'RELEASED');
+
+    // 2. Approve request -> Investigation APPROVED, Batch STILL untouched until explicit execute
+    const approveRes = await apiRequest(`/approvals/${approvalId}/approve`, {
+      method: 'POST',
+      token: approverSession.token,
+      body: { notes: 'Approved pending explicit execution step.' },
+    });
+    assert.equal(approveRes.status, 200);
+
+    const afterApproveInv = await Investigation.findOne({ investigationId: 'INVG-SYNC-001' }).lean();
+    assert.equal(afterApproveInv.humanDecisionStatus, 'APPROVED');
+    assert.equal(afterApproveInv.latestApprovalId, approvalId);
+    assert.equal(afterApproveInv.humanDecisionBy.actorId, approverSession.user.actorId);
+    assert.equal(afterApproveInv.humanDecisionBy.actorRole, 'QA_APPROVER');
+    assert.ok(afterApproveInv.humanDecisionAt);
+    assert.deepEqual(afterApproveInv.finalReport, beforeInv.finalReport);
+
+    const batchAfterApprove = await Batch.findOne({ batchId: 'HNY-2026-112' }).lean();
+    assert.equal(batchAfterApprove.currentStatus, 'RELEASED');
+
+    // 3. Execute approved hold -> Investigation EXECUTED AND Batch HOLD
+    const execRes = await apiRequest(`/approvals/${approvalId}/execute`, {
+      method: 'POST',
+      token: approverSession.token,
+      body: { confirmed: true },
+    });
+    assert.equal(execRes.status, 200);
+
+    const afterExecInv = await Investigation.findOne({ investigationId: 'INVG-SYNC-001' }).lean();
+    assert.equal(afterExecInv.humanDecisionStatus, 'EXECUTED');
+    assert.equal(afterExecInv.humanDecisionBy.actorId, approverSession.user.actorId);
+    assert.equal(afterExecInv.agentStatus, 'COMPLETED');
+
+    const batchAfterExec = await Batch.findOne({ batchId: 'HNY-2026-112' }).lean();
+    assert.equal(batchAfterExec.currentStatus, 'HOLD');
+
+    // Filter endpoint supports humanDecisionStatus=EXECUTED
+    const executedList = await apiRequest('/investigations?humanDecisionStatus=EXECUTED');
+    assert.equal(executedList.status, 200);
+    assert.ok(
+      executedList.body.data.some((i) => i.investigationId === 'INVG-SYNC-001')
+    );
+
+    // Product records remain completely unmodified
+    const productsAfter = await Product.find({}).sort({ productId: 1 }).lean();
+    assert.deepEqual(productsAfter, productsBefore);
+  });
+
+  it('synchronizes REJECTED investigation decision without executing actions or modifying Batch or Product', async () => {
+    const productsBefore = await Product.find({}).sort({ productId: 1 }).lean();
+    await seedFixtureInvestigation('INVG-SYNC-002', 'OIL-2026-201');
+    const batchBefore = await Batch.findOne({ batchId: 'OIL-2026-201' }).lean();
+    assert.equal(batchBefore.currentStatus, 'DISTRIBUTED');
+
+    const createRes = await apiRequest('/approvals', {
+      method: 'POST',
+      token: analystSession.token,
+      body: {
+        investigationId: 'INVG-SYNC-002',
+        recommendationTitle: 'Quarantine OIL-2026-201 based on unverified tip',
+        actionType: 'QUARANTINE_BATCH',
+        riskLevel: 'HIGH',
+      },
+    });
+    assert.equal(createRes.status, 201);
+    const approvalId = createRes.body.data.approvalId;
+
+    const rejectRes = await apiRequest(`/approvals/${approvalId}/reject`, {
+      method: 'POST',
+      token: approverSession.token,
+      body: { reason: 'Certificate verified valid; no quarantine justified.' },
+    });
+    assert.equal(rejectRes.status, 200);
+
+    const afterRejectInv = await Investigation.findOne({ investigationId: 'INVG-SYNC-002' }).lean();
+    assert.equal(afterRejectInv.humanDecisionStatus, 'REJECTED');
+    assert.equal(afterRejectInv.humanDecisionBy.actorId, approverSession.user.actorId);
+    assert.ok(afterRejectInv.humanDecisionSummary.includes('no quarantine justified'));
+    assert.equal(afterRejectInv.agentStatus, 'COMPLETED');
+
+    // Rejection must never alter Batch.currentStatus or log quarantine events
+    const batchAfterReject = await Batch.findOne({ batchId: 'OIL-2026-201' }).lean();
+    assert.equal(batchAfterReject.currentStatus, 'DISTRIBUTED');
+    const quarantineEvent = await SupplyChainEvent.findOne({
+      referenceId: approvalId,
+    }).lean();
+    assert.equal(quarantineEvent, null);
+
+    // AuditLog records approver, timestamp, reason, and synchronized status
+    const rejectAudit = await AuditLog.findOne({
+      targetId: approvalId,
+      eventType: 'APPROVAL_REJECTED',
+    }).lean();
+    assert.ok(rejectAudit);
+    assert.equal(rejectAudit.actor.actorId, approverSession.user.actorId);
+    assert.equal(rejectAudit.metadata.rejectionReason, 'Certificate verified valid; no quarantine justified.');
+    assert.equal(rejectAudit.metadata.investigationDecisionStatus, 'REJECTED');
+
+    const productsAfter = await Product.find({}).sort({ productId: 1 }).lean();
+    assert.deepEqual(productsAfter, productsBefore);
+  });
+
+  it('synchronizes EXECUTION_FAILED investigation status when approved execution fails', async () => {
+    await seedFixtureInvestigation('INVG-SYNC-003', 'SPC-2026-305');
+    const createRes = await apiRequest('/approvals', {
+      method: 'POST',
+      token: analystSession.token,
+      body: {
+        investigationId: 'INVG-SYNC-003',
+        recommendationTitle: 'Test failure propagation to Investigation record',
+        actionType: 'QUARANTINE_BATCH',
+        riskLevel: 'HIGH',
+      },
+    });
+    const approvalId = createRes.body.data.approvalId;
+
+    await apiRequest(`/approvals/${approvalId}/approve`, {
+      method: 'POST',
+      token: approverSession.token,
+      body: { notes: 'Proceed to simulated failure test' },
+    });
+
+    await assert.rejects(
+      async () =>
+        executeApprovedRequest({
+          approvalId,
+          actor: approverSession.user,
+          executor: async () => {
+            throw new Error('Executor failure during sync test');
+          },
+        }),
+      /Executor failure during sync test/
+    );
+
+    const invAfterFail = await Investigation.findOne({ investigationId: 'INVG-SYNC-003' }).lean();
+    assert.equal(invAfterFail.humanDecisionStatus, 'EXECUTION_FAILED');
+    assert.equal(invAfterFail.latestApprovalId, approvalId);
+
+    const batchAfterFail = await Batch.findOne({ batchId: 'SPC-2026-305' }).lean();
+    assert.equal(batchAfterFail.currentStatus, 'DISTRIBUTED');
+  });
+
+  it('aggregates humanDecisionStatus deterministically across multiple linked approvals', async () => {
+    await seedFixtureInvestigation('INVG-SYNC-MULTI', 'TEA-2026-501');
+
+    // Submit 2 recommendations: A (hold) & B (verification task)
+    const reqA = await apiRequest('/approvals', {
+      method: 'POST',
+      token: analystSession.token,
+      body: {
+        investigationId: 'INVG-SYNC-MULTI',
+        recommendationTitle: 'Hold TEA-2026-501 pending quality audit',
+        actionType: 'PLACE_BATCH_HOLD',
+        riskLevel: 'HIGH',
+      },
+    });
+    const reqB = await apiRequest('/approvals', {
+      method: 'POST',
+      token: analystSession.token,
+      body: {
+        investigationId: 'INVG-SYNC-MULTI',
+        recommendationTitle: 'Create verification task for TEA-2026-501',
+        actionType: 'CREATE_QUALITY_VERIFICATION_TASK',
+        riskLevel: 'MEDIUM',
+      },
+    });
+    const idA = reqA.body.data.approvalId;
+    const idB = reqB.body.data.approvalId;
+
+    // Rejecting B while A is still PENDING keeps Investigation in PENDING_APPROVAL
+    await apiRequest(`/approvals/${idB}/reject`, {
+      method: 'POST',
+      token: approverSession.token,
+      body: { reason: 'Duplicate verification not needed' },
+    });
+    let inv = await Investigation.findOne({ investigationId: 'INVG-SYNC-MULTI' }).lean();
+    assert.equal(inv.humanDecisionStatus, 'PENDING_APPROVAL');
+
+    // Approving A while B is REJECTED elevates Investigation to APPROVED (Batch unchanged)
+    await apiRequest(`/approvals/${idA}/approve`, {
+      method: 'POST',
+      token: approverSession.token,
+      body: { notes: 'Hold approved across multi-recommendation check' },
+    });
+    inv = await Investigation.findOne({ investigationId: 'INVG-SYNC-MULTI' }).lean();
+    assert.equal(inv.humanDecisionStatus, 'APPROVED');
+    let teaBatch = await Batch.findOne({ batchId: 'TEA-2026-501' }).lean();
+    assert.equal(teaBatch.currentStatus, 'DISTRIBUTED');
+
+    // Submitting a third PENDING recommendation C does not downgrade APPROVED back to PENDING_APPROVAL
+    const reqC = await apiRequest('/approvals', {
+      method: 'POST',
+      token: analystSession.token,
+      body: {
+        investigationId: 'INVG-SYNC-MULTI',
+        recommendationTitle: 'Reconcile shipments for TEA-2026-501',
+        actionType: 'CREATE_SHIPMENT_RECONCILIATION_TASK',
+        riskLevel: 'LOW',
+      },
+    });
+    assert.equal(reqC.status, 201);
+    inv = await Investigation.findOne({ investigationId: 'INVG-SYNC-MULTI' }).lean();
+    assert.equal(inv.humanDecisionStatus, 'APPROVED');
+
+    // Executing A transitions Investigation to EXECUTED (and moves TEA-2026-501 -> HOLD)
+    await apiRequest(`/approvals/${idA}/execute`, {
+      method: 'POST',
+      token: approverSession.token,
+      body: { confirmed: true },
+    });
+    inv = await Investigation.findOne({ investigationId: 'INVG-SYNC-MULTI' }).lean();
+    assert.equal(inv.humanDecisionStatus, 'EXECUTED');
+    teaBatch = await Batch.findOne({ batchId: 'TEA-2026-501' }).lean();
+    assert.equal(teaBatch.currentStatus, 'HOLD');
+
+    // Rejecting ALL recommendations transitions Investigation to REJECTED
+    await seedFixtureInvestigation('INVG-SYNC-ALL-REJECT', 'DRY-2026-409');
+    const rej1 = await apiRequest('/approvals', {
+      method: 'POST',
+      token: analystSession.token,
+      body: {
+        investigationId: 'INVG-SYNC-ALL-REJECT',
+        recommendationTitle: 'Optional action 1 on DRY-2026-409',
+        actionType: 'CREATE_QUALITY_VERIFICATION_TASK',
+        riskLevel: 'LOW',
+      },
+    });
+    const rej2 = await apiRequest('/approvals', {
+      method: 'POST',
+      token: analystSession.token,
+      body: {
+        investigationId: 'INVG-SYNC-ALL-REJECT',
+        recommendationTitle: 'Optional action 2 on DRY-2026-409',
+        actionType: 'CREATE_SHIPMENT_RECONCILIATION_TASK',
+        riskLevel: 'LOW',
+      },
+    });
+    await apiRequest(`/approvals/${rej1.body.data.approvalId}/reject`, {
+      method: 'POST',
+      token: approverSession.token,
+      body: { reason: 'Not required (1/2)' },
+    });
+    inv = await Investigation.findOne({ investigationId: 'INVG-SYNC-ALL-REJECT' }).lean();
+    assert.equal(inv.humanDecisionStatus, 'PENDING_APPROVAL');
+
+    await apiRequest(`/approvals/${rej2.body.data.approvalId}/reject`, {
+      method: 'POST',
+      token: approverSession.token,
+      body: { reason: 'Not required (2/2)' },
+    });
+    inv = await Investigation.findOne({ investigationId: 'INVG-SYNC-ALL-REJECT' }).lean();
+    assert.equal(inv.humanDecisionStatus, 'REJECTED');
   });
 });
