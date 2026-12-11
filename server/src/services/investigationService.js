@@ -1,12 +1,19 @@
 import { resumeInvestigation, runInvestigation } from '../agent/orchestrator.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { Investigation } from '../models/index.js';
+import { scheduleGovernanceSheetSync } from './sheetSyncService.js';
 
 export async function startInvestigation(payload = {}) {
-  return runInvestigation({
+  const result = await runInvestigation({
     ...payload,
     mode: payload.mode || 'agent',
   });
+  scheduleGovernanceSheetSync({
+    reason: 'INVESTIGATION_STARTED',
+    entityType: 'Investigation',
+    entityId: result?.investigationId || null,
+  });
+  return result;
 }
 
 export async function listInvestigations({ status, humanDecisionStatus, batchId, incidentId } = {}) {
@@ -67,11 +74,17 @@ export async function getInvestigationById(investigationId) {
 }
 
 export async function resumeInvestigationById(investigationId, payload = {}) {
-  return resumeInvestigation({
+  const result = await resumeInvestigation({
     investigationId,
     instruction: payload.instruction || '',
     additionalIterations: payload.additionalIterations ?? 4,
     timeoutMs: payload.timeoutMs || null,
     mode: payload.mode || 'agent',
   });
+  scheduleGovernanceSheetSync({
+    reason: 'INVESTIGATION_RESUMED',
+    entityType: 'Investigation',
+    entityId: result?.investigationId || investigationId,
+  });
+  return result;
 }

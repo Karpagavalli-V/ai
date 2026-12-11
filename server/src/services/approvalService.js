@@ -14,6 +14,7 @@ import {
   executeApprovedSyntheticAction,
 } from './actionExecutorService.js';
 import { recordAuditEvent } from './auditService.js';
+import { scheduleGovernanceSheetSync } from './sheetSyncService.js';
 
 function actorSnapshot(actor) {
   return {
@@ -369,6 +370,12 @@ export async function createApprovalRequest({ payload, actor }) {
     },
   });
 
+  scheduleGovernanceSheetSync({
+    reason: 'APPROVAL_REQUESTED',
+    entityType: 'ApprovalRequest',
+    entityId: created.approvalId,
+  });
+
   return createdObj;
 }
 
@@ -481,6 +488,12 @@ export async function approveRequest({ approvalId, actor, notes = '' }) {
     },
   });
 
+  scheduleGovernanceSheetSync({
+    reason: 'APPROVAL_APPROVED',
+    entityType: 'ApprovalRequest',
+    entityId: updated.approvalId,
+  });
+
   return updated;
 }
 
@@ -561,6 +574,12 @@ export async function rejectRequest({ approvalId, actor, reason }) {
       rejectionReason: trimmedReason,
       investigationDecisionStatus: syncedInvestigation?.humanDecisionStatus || 'REJECTED',
     },
+  });
+
+  scheduleGovernanceSheetSync({
+    reason: 'APPROVAL_REJECTED',
+    entityType: 'ApprovalRequest',
+    entityId: updated.approvalId,
   });
 
   return updated;
@@ -662,6 +681,12 @@ export async function executeApprovedRequest({ approvalId, actor, executor = exe
       },
     });
 
+    scheduleGovernanceSheetSync({
+      reason: 'APPROVAL_EXECUTED',
+      entityType: 'ApprovalRequest',
+      entityId: updated.approvalId,
+    });
+
     return updated;
   } catch (error) {
     const failureResult = {
@@ -725,6 +750,12 @@ export async function executeApprovedRequest({ approvalId, actor, executor = exe
         errorMessage: failureResult.errorMessage,
         investigationDecisionStatus: syncedInvestigation?.humanDecisionStatus || 'EXECUTION_FAILED',
       },
+    });
+
+    scheduleGovernanceSheetSync({
+      reason: 'APPROVAL_EXECUTION_FAILED',
+      entityType: 'ApprovalRequest',
+      entityId: locked.approvalId,
     });
 
     throw error;

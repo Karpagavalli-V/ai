@@ -30,7 +30,7 @@ function createGuardError(message, code) {
   return err;
 }
 
-async function upsertCollectionByKey({
+export async function upsertCollectionByKey({
   Model,
   items,
   keyField,

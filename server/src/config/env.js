@@ -34,6 +34,12 @@ const envSchema = z.object({
   AGENT_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600000).default(480000),
   AGENT_TURN_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600000).default(120000),
   AUTH_SECRET: z.string().trim().optional().default(''),
+  GOOGLE_SHEETS_ID: z.string().trim().optional().default(''),
+  GOOGLE_SHEETS_WEBHOOK_URL: z
+    .union([z.literal(''), z.string().trim().url('GOOGLE_SHEETS_WEBHOOK_URL must be a valid URL')])
+    .optional()
+    .default(''),
+  GOOGLE_SHEETS_WEBHOOK_SECRET: z.string().trim().optional().default(''),
 });
 
 let cachedEnv = null;

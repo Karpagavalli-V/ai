@@ -1,6 +1,7 @@
 import { Batch, Incident } from '../models/index.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { SYNTHETIC_TAG } from '../seed/seedData.js';
+import { scheduleGovernanceSheetSync } from './sheetSyncService.js';
 
 async function generateNextIncidentId() {
   const year = new Date().getUTCFullYear();
@@ -95,6 +96,12 @@ export async function createIncident({
       },
     })
     .lean();
+
+  scheduleGovernanceSheetSync({
+    reason: 'INCIDENT_CREATED',
+    entityType: 'Incident',
+    entityId: populated.incidentId,
+  });
 
   return {
     ...populated,
